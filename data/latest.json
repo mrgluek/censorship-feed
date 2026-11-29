@@ -1,6 +1,6 @@
 {
- "generated_at": "2026-11-28T23:40:20Z",
- "since": "2026-11-26T23:40:20Z",
+ "generated_at": "2026-11-29T07:26:07Z",
+ "since": "2026-11-27T07:26:07Z",
  "repos": {
   "net4people/bbs": {
    "issues": [
@@ -89,17 +89,6 @@
      "user": "chadf",
      "url": "https://github.com/PurpleI2P/i2pd/pull/1941",
      "body": "This replaces pull request #1939.\r\n"
-    },
-    {
-     "number": 2461,
-     "title": "webconsole: fix action note grammar",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-08-04T03:18:02Z",
-     "updated_at": "2026-11-27T04:57:28Z",
-     "user": "iasds",
-     "url": "https://github.com/PurpleI2P/i2pd/pull/2461",
-     "body": "Fix grammar in the commands page note.\n\nKeep the existing localized text by updating the source keys.\n\nFixes #2173."
     }
    ],
    "comments": []
@@ -111,26 +100,70 @@
   "XTLS/Xray-core": {
    "issues": [
     {
+     "number": 7519,
+     "title": "ActivityTimer: Drop stale activity in SetTimeout",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-11-29T07:24:01Z",
+     "updated_at": "2026-11-29T07:24:01Z",
+     "user": "patterniha",
+     "url": "https://github.com/XTLS/Xray-core/pull/7519",
+     "body": "Since #7470, `ActivityTimer.SetTimeout` no longer calls `Update()`, and `Periodic.Start` no longer runs the first check right away. Activity from before the switch therefore counts as activity inside the new interval, so `uplinkOnly`/`downlinkOnly` close a half-closed connection **after up to twice the configured time.**\n\n### How it happens\n\n`updated` is a one-slot channel. Every copied buffer calls `Update()`, which leaves a token in it if it is empty. Each `check()` either takes the token (there was activity, so the connection stays open) or, if there is none, calls `finish()`.\n\nProxies switch the timeout right after copying data: `requestDone`/`responseDone` run `buf.Copy(..., buf.UpdateActivity(timer))` and then `defer timer.SetTimeout(DownlinkOnly/UplinkOnly)`. So when `SetTimeout(d)` runs at time `T`, a token from the last copied buffer is usually still in the slot:\n\n| Time | Before #7470 | Since #7470 |\n|---|---|---|\n| just before `T` | the last buffer is copied; `Update()` leaves a token | the same |\n| `T` | `SetTimeout(d)` calls `Update()`, and `Start()` runs `check()` at once, which takes the token | `SetTimeout(d)` only schedules the first `check()` at `T + d` |\n| `T + d` | `check()` finds the slot empty and calls `finish()` | `check()` takes the token left from before `T` and keeps the connection open |\n| `T + 2d` | | `check()` finds the slot empty and calls `finish()` |\n\nSo on every hop the connection closes at `T + 2d` instead of `T + d`. It still closes at `T + d` only if nothing was copied since the previous check, which is rare. Data is never delayed, only the close. The initial `connIdle` timeout is not affected, because the slot is still empty when `CancelAfterInactivity` sets it.\n\n### Repro\n\nSocks inbound → freedom → a local HTTP server that closes after its response, with the default policy (`uplinkOnly` = 1 s). The client sees the close after 1.0 s before #7470, 2.0 s on current main, and 1.0 s with this PR. The response data arrives at once in all three. Through a client → server chain (two hops) it is 2.0 s / 4.0 s / 2.0 s.\n\n### Fix\n\nDrop any token left in `updated` before starting the new check task, so the new timeout counts from `SetTimeout` again, without bringing back the immediate check from before #7470.\n\n///\n\n~Found by Opus while merging into my fork.~"
+    },
+    {
+     "number": 7518,
+     "title": "SOCKS5 UDP relay drops datagrams when live associations share a port on Ubuntu 6.8",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-11-29T07:22:45Z",
+     "updated_at": "2026-11-29T07:22:45Z",
+     "user": "beezcheyenna",
+     "url": "https://github.com/XTLS/Xray-core/issues/7518",
+     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nTwo live SOCKS5 UDP associations on official Xray-core v26.11.9 advertised the same relay endpoint, `127.0.0.1:48122`. The server then read association A’s datagram on association B’s UDP socket. B’s source check discarded it, and the echo service never received it. We first found this during compatibility testing of Proxy Guard, our OpenWrt plugin, and reproduced it independently on an isolated Ubuntu 24.04.5 guest running kernel `6.8.0-147-generic` and the official linux/amd64 binary, with no plugin installed. [Official release](https://github.com/XTLS/Xray-core/releases/tag/v26.11.9)\n\nThe relay held two distinct sockets for that endpoint. A owned file descriptor 29 (inode 83558). B owned file descriptor 862 (inode 88732). The capture and the server’s `recvfrom(862, …)` contained the same payload marker from A. After B’s control connection closed, A kept its original socket and received all five subsequent replies. The matching payload digests, socket ownership and trace line are in `historical/port-sharing.json` inside `xray-socks5-udp-issue-evidence.zip`.\n\nAll eight archived high-concurrency Xray runs recorded duplicate live relay endpoints. The two low-concurrency runs recorded none and returned all 64 replies in IPv4 and all 64 in IPv6. The forwarding impact varied. In a separate IPv4 run, **10 of 1,350** requests timed out with their TCP controls still open. An IPv6 run lost **4 of 1,800**. In another IPv4 run all 1,350 initial requests succeeded, then closing one control connection left a different, still-open association without replies to its next five requests.\n\nPR #6149, merged on May 28, 2026, gave each association its own ephemeral UDP socket and returned the bound endpoint in the SOCKS reply. RFC 1928 specifies the relay information in the reply and ties the association lifetime to its TCP connection. Choosing a separate ephemeral port per association is how Xray implements that behavior. [PR #6149](https://github.com/XTLS/Xray-core/pull/6149) · [RFC 1928 §6](https://www.rfc-editor.org/rfc/rfc1928.html#section-6)\n\nAt main commit `ded8443fee25bcaf5ae30f49d661199aef625cb8`, the handshake still requests port zero through the generic listener, whose final control operation enables `SO_REUSEPORT`. Earlier proposals #7196 and #7199 concerned configuration of UDP socket options. Both closed without merging. [Handshake](https://github.com/XTLS/Xray-core/blob/ded8443fee25bcaf5ae30f49d661199aef625cb8/proxy/socks/protocol.go#L206) · [Listener](https://github.com/XTLS/Xray-core/blob/ded8443fee25bcaf5ae30f49d661199aef625cb8/transport/internet/system_listener.go#L38) · [#7196](https://github.com/XTLS/Xray-core/pull/7196) · [#7199](https://github.com/XTLS/Xray-core/pull/7199)\n\nLinux commit `20d020a07536` makes automatic UDP port allocation skip conflicting occupied ports, preserving intentional reuse for explicit binds. We checked Ubuntu’s source package `6.8.0-147.147` and found the earlier allocator. We also checked the exact Ubuntu build source for `7.4.0-070400rc2-generic` and found the fix. Backports make each distribution build’s source or patch record relevant. [Linux change](https://github.com/torvalds/linux/commit/20d020a075366d201fc95001dc5b6cb92cb04195) · [Ubuntu 6.8 source package](https://launchpad.net/ubuntu/+source/linux/6.8.0-147.147) · [Ubuntu rc2 build source](https://git.launchpad.net/~ubuntu-kernel-test/ubuntu/+source/linux/+git/main"
+    },
+    {
      "number": 7456,
      "title": "XMC finalmask: Vanilla 26.3 login from a version table, 20 Hz data shaping",
      "is_pr": true,
      "state": "open",
      "created_at": "2026-11-22T03:25:56Z",
-     "updated_at": "2026-11-28T23:20:26Z",
+     "updated_at": "2026-11-29T06:22:00Z",
      "user": "yandujun363",
      "url": "https://github.com/XTLS/Xray-core/pull/7456",
      "body": "Refs #7455. The config split proposed there was dropped after the discussion; this PR now carries the login and data-shaping work that came out of it.\n\n## What changed\n\n### 1. The login is a version table, not literals\n\nEvery packet id the mask writes or matches is the registration order of `LoginProtocols` / `ConfigurationProtocols`, so it now lives in one table (`protocol_table.go`), one row per release:\n\n| Release | Protocol | Login Finished session id |\n| --- | --- | --- |\n| 1.21.1 / 1.21.2·1.21.3 | 767 / 768 | no |\n| 1.21.4, 1.21.5, 1.21.6 | 769–771 | no |\n| 1.21.7·1.21.8, 1.21.9·1.21.10 | 772, 773 | no |\n| 1.21.11, 26.1 | 774, 775 | no |\n| 26.2, 26.3 | 776, 777 | yes |\n\nRows were not copied from a capture:\n\n- 767–775: minecraft-data's per-version `protocol.json` (`data/pc/<version>/`), which stores the same registration order as `{id: packet name}`;\n- 776–777: the official 26.2 / 26.3 jars, `LoginProtocols` and `ConfigurationProtocols`.\n\n26.3 is the reason the table exists. It inserts `ClientboundPostEffectsPacket` at `0x0a` in the configuration clientbound list, after the keep-alive and before `store_cookie`, and the list has grown by four packets since 1.21.1. Every id the mask uses happened to stay put — the table makes the next move a one-line change instead of a diff of five files, and `protocol_table_test.go` pins every id.\n\n### 2. The login is the vanilla 26.3 exchange\n\nDecompiled from the official 26.3 jars (`LoginProtocols`, `ServerLoginPacketListenerImpl`, `ClientHandshakePacketListenerImpl`):\n\n- client: loops over login packets instead of expecting a fixed order; requires the encryption exchange and refuses a server that asks it not to authenticate, because an offline-mode login has nothing to reproduce and no session to verify; answers login plugin requests with a null payload and cookie requests with an absent cookie; reports Login Disconnect reasons;\n- `Login Finished` carries the connection session id from 26.2 on — the server writes one per process like vanilla, the client reads and ignores it, and trailing bytes are ignored because Mojang has appended a field to this packet before;\n- server: selects its row from the handshake and rejects an unknown version with the Login Disconnect a vanilla server sends (`outdated_client` below 754, `incompatible` above), validates the player name the 26.x way (≤ 16 printable ASCII — the old \"letters, digits, underscore\" rule is gone), rejects the TRANSFER intent like a server with `accepts-transfers=false`, and answers status with the JSON of the version it reports;\n- configuration state: answers Keep Alive, Ping and Cookie Request, and stops on a Disconnect instead of draining it silently. Ping/Pong carry a plain 32-bit integer (not a varint, unlike the packet ids); the mod bench caught exactly that, see below.\n\n`Set Compression` is negotiated in both directions: the client switches to the compressed framing when the peer sends it (verified against a real server at `65536` and at vanilla's default `256`), and the mask's own server does not send the packet, which is the same wire as a vanilla server with `network-compression-threshold=-1`; the padding preset was captured from such a login, so the framings line up.\n\n### 3. 20 Hz tick-driven data shaping (unchanged from the earlier revision)\n\nAfter the handshake, proxy writes are queued and flushed once per 50 ms game tick:\n\n- every tick writes one small padding frame on `xmc:pad`, so an idle connection keeps the 20 Hz cadence in both directions;\n- queued data is split into `xmc:data` payloads of at most 24 KiB and emitted in the same tick batch, so a busy connection looks like per-tick bursts instead of a bulk TCP stream;\n- `Close` flushes the queued tick, so a graceful shutdown does not drop its last bytes.\n\n### 4. Configurable payload channels\n\n`dataChannel` / `paddingChannel` (empty keeps `xmc:data` / `xmc:pad`), validated as Minecraft resource locations: namespace and path follow vanilla's rules, at most 128 bytes, "
     },
     {
-     "number": 7514,
-     "title": "Remove routing Dispatcher.Dispatch in favor of DispatchLink",
-     "is_pr": true,
+     "number": 7455,
+     "title": "XMC: 20 Hz tick-driven data shaping / XMC：20Hz 按 tick 驱动的数据整形",
+     "is_pr": false,
      "state": "open",
-     "created_at": "2026-11-28T19:32:40Z",
-     "updated_at": "2026-11-28T23:01:46Z",
-     "user": "svlavr",
-     "url": "https://github.com/XTLS/Xray-core/pull/7514",
-     "body": "Draft for now"
+     "created_at": "2026-11-22T03:25:45Z",
+     "updated_at": "2026-11-29T05:52:49Z",
+     "user": "yandujun363",
+     "url": "https://github.com/XTLS/Xray-core/issues/7455",
+     "body": "> **Revision note / 修订说明**\n>\n> This issue originally proposed splitting the XMC config into `clients`/`servers` blocks. After the discussion (RPRX: the split has no clear advantage yet, keep the config as-is; switch the data path to 20 Hz instead, breaking is fine), the split was dropped and the PR #7456 was repurposed. To avoid opening a duplicate issue, this issue is updated in place: the title and description now track the 20 Hz data shaping.\n>\n> 本 issue 最初提出把 XMC 配置拆成 `clients`/`servers` 区块。讨论后（RPRX：暂时没看到拆分的明显优势，配置先别动；改为 20Hz 发数据，可以 breaking），拆分方案已放弃，#7456 也随之改成了 20Hz 实现。为避免再开一个重复 issue，这里直接原地更新标题和说明，改为跟踪 20Hz 数据整形。\n\n### Problem / 问题\n\nAfter the login/configuration handshake, XMC currently wraps proxy writes in `xmc:data` custom payloads immediately (up to 24 KiB each). An idle connection therefore emits no packets, and a busy one becomes a bulk TCP stream.\n\nReal Minecraft is not a bandwidth-driven stream; it is a 20 TPS (50 ms) clock:\n\n- both directions keep sending small packets even while idle (the client's per-tick packet, the server's entity/world updates);\n- [Tick#Game process](https://minecraft.wiki/w/Tick#Game_process) flushes queued packets once per tick;\n- chunk loading is tick-shaped too: [Chunk Batch Received](https://minecraft.wiki/w/Java_Edition_protocol/Packets#Chunk_Batch_Received) reports a \"chunks per tick\" rate, the server waits for batch acknowledgements, and [Chunk Batch Finished](https://minecraft.wiki/w/Java_Edition_protocol/Packets#Chunk_Batch_Finished) targets roughly half of the available bandwidth;\n- the 26.3 capture in #7423 shows packet rates near multiples of 20/s in both directions: idle c2s 21 pkt/s / 89 B/s, s2c 41 pkt/s / 5.6 KB/s; running 43/697 and 99/69K; join 2.2 MB / 12 s.\n\nXMC 目前握手完成后会立即把代理写入封成 `xmc:data` 载荷（每块最多 24 KiB）：空闲时没有包，忙时就是一条 bulk TCP 流。\n\n真实 Minecraft 不是带宽驱动的流，而是 20 TPS（50ms）的时钟：\n\n- 空闲时双向也持续有小包（客户端每 tick 的包、服务端的实体/世界更新）；\n- [Tick#Game process](https://minecraft.wiki/w/Tick#Game_process) 每 tick 才 flush 一次队列里的包；\n- 区块加载同样按 tick 整形：[Chunk Batch Received](https://minecraft.wiki/w/Java_Edition_protocol/Packets#Chunk_Batch_Received) 上报的是 \"chunks per tick\"，服务端要等 batch ack，[Chunk Batch Finished](https://minecraft.wiki/w/Java_Edition_protocol/Packets#Chunk_Batch_Finished) 还把目标压在约一半带宽；\n- #7423 的 26.3 抓包显示双向包率都接近 20/s 的整数倍：挂机 c2s 21 包/s / 89 B/s、s2c 41 包/s / 5.6 KB/s；跑动 43/697 与 99/69K；进服 2.2 MB / 12 s。\n\n### Proposal / 方案（implemented in #7456）\n\nAfter the handshake, queue proxy writes and flush them once per 50 ms game tick:\n\n- every tick writes one small `xmc:pad` frame, so an idle connection keeps the 20 Hz cadence in both directions;\n- queued data is split into `xmc:data` payloads of at most 24 KiB and emitted inside the same tick batch;\n- no artificial bandwidth cap: a busy tick may carry several payloads, like a Minecraft chunk burst;\n- `Close` flushes the queued tick before closing the connection, so the last bytes are not dropped.\n\nThe startup `paddings` schedule and the configuration format are unchanged. This is a breaking wire change for XMC (old and new peers do not pair), which is acceptable for a finalmask mask.\n\n握手完成后把代理写入入队，每 50ms 游戏 tick flush 一次：\n\n- 每个 tick 固定发一个小 `xmc:pad` 帧，保证空闲时双向都有 20Hz 节拍；\n- 队列数据按 24 KiB 拆成 `xmc:data` 载荷，在同一个 tick 批次里发出；\n- 不设人为带宽上限：忙的 tick 可以带多个载荷，像 MC 的区块 burst；\n- `Close` 前先 flush 队列，避免最后几个字节丢失。\n\n启动阶段的 `paddings` 预置和配置格式不变。对 XMC 是 breaking 的线格式变更（新旧端不能互配），对 finalmask 来说可以接受。\n\n### Scope / 范围\n\n- One padding frame per tick per direction for now; the packet-count/size distribution is not yet state-dependent (idle/walk/loading).\n- The vanilla chunk-batch/credit shape is not reproduced yet; this change only adds the 20 Hz cadence.\n- The config split (`clients`/`servers`) is dropped; see the revision note.\n\n- 目前每个 tick 每方向一个 padding 帧，包数/尺寸分布还没按状态（idle/walk/loading）区分；\n- 还没复刻 vanilla 的 chunk batch/信用窗口，仅加入 20Hz 节拍；\n- 配置拆分（`clients`/`servers`）已放弃，见顶部修订说明。\n\n### Tests / 测试\n\nUnit: `go test ./transport/internet/finalmask/xmc/` covers the tick cadence, per-tick b"
+    },
+    {
+     "number": 7357,
+     "title": "chore(finalmask): code clean",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-11-09T09:52:21Z",
+     "updated_at": "2026-11-29T05:48:54Z",
+     "user": "LjhAUMEM",
+     "url": "https://github.com/XTLS/Xray-core/pull/7357",
+     "body": ""
+    },
+    {
+     "number": 7517,
+     "title": "XMC: 背景流量、可配置 tick 定时器与 clients/servers 配置拆分",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-11-29T04:22:57Z",
+     "updated_at": "2026-11-29T04:22:57Z",
+     "user": "yandujun363",
+     "url": "https://github.com/XTLS/Xray-core/issues/7517",
+     "body": "**依赖情况：**\n依赖：#7455 及其对应PR #7456 (属于在次基础上添加功能)\n追求完美还依赖 #7493\n\n---\n\n# XMC: 背景流量、可配置 tick 定时器与 clients/servers 配置拆分\n\n**EN TL;DR** — After the join, XMC keeps a fixed 20 Hz, one-frame-per-tick, 1-byte padding\n(an 11 B frame each way every 50 ms, ±0.5 ms). That metronome is the cheapest remaining\nfingerprint: it needs no Minecraft knowledge and no decryption, just \"constant inter-arrival\ntime + constant length\". A real 26.3 client/server sends 2.7–28.7 small packets per tick\nwith a 2 B–1.4 kB length mix. Proposal: (A) a *background traffic* generator (target\nbandwidth + weighted length ranges), (B) a configurable tick timer with `tps` / `mspt` /\n`interval` aliases and jitter, and (C) restructure the XMC config into `clients` / `servers`\n(the split originally proposed in #7455/#7456, like `header-custom`), because the new knobs are\nper-side. Padding-only and peer-ignored: no protocol change; defaults keep today's\nbehaviour; the config change is breaking.\n\n## 1. 背景：现在的稳态是一个定拍器\n\n`transport/internet/finalmask/xmc/packet_stream.go` 把稳态写死成：\n\n```go\ntickInterval    = 50 * time.Millisecond\ntickPaddingSize = 1\n```\n\n`flushTick()` 每个 tick 先发排队的数据，再补**一个** 1 字节的 `xmc:pad` 帧；帧头\n（varint + packet id + channel）约 10 B，所以线上是每 50 ms 一个 11 B 帧，双向对称。\n\n对比抓包（真实 26.3 公会服 109.6 s vs 当前 XMC）：\n\n| 指标 | 真实公会服 | 当前 XMC |\n| --- | --- | --- |\n| c2s 包/tick | **2.7–3.2**（53–63 pkt/s） | **1**（20.3 pkt/s） |\n| c2s 包长 | **2–40 B**（62% ≤20 B，37% 20–40 B，均值 15 B） | 恒定 11 B |\n| s2c 包/tick（站立 / 飞行 / 进服） | **5.5 / 12.3 / 28.7**（峰值 144） | **1** |\n| s2c 速率（站立 / 飞行 / 进服） | **39 / 162 / 480 kB/s** | 224 B/s |\n| 节拍 | 由 tick 抖动和网络决定，没有固定周期 | **50.00 ± 0.5 ms** |\n\n问题不在“像不像 MC”（登录前是标准 MC 握手，之后是全密文），而在**周期性**：一条\n“间隔方差极小 + 长度恒定”的规则就能把这条流从背景里挑出来，不需要任何模型。反过来，\n把包数和长度分布做出来（哪怕只是近似），这类规则就失效了。\n\n范围说明：登录阶段（configuration 数据、`set_compression`、Encryption Response 之后\n的 365 ms 延迟）是另一个问题，属于 #7456 已列的 known limits，这条提案只动稳态的\n填充和定时器。`paddings` 是进服阶段的有限时间线，保留不动；背景流量接管它之后的稳态。\n\n## 2. 提案 A：背景流量\n\n每个方向一份配置：**目标带宽** + **带权重的包长范围**。稳态每个 tick：\n\n1. 本 tick 字节预算 `B = bandwidth × tickInterval`，小数部分结转到下一个 tick；\n2. 本 tick 已发出的数据字节计入预算（默认“补足到 B”，可配成“额外叠加”）；\n3. 从权重里抽一个长度范围、在范围内均匀取长度，发一个 `xmc:pad` 帧，直到预算用完；\n4. 下一个采样放不进剩余预算就停，剩余字节结转，不截断帧。\n\n这样“总带宽”是硬约束，包长分布只决定预算怎么切分；数据帧照旧优先，背景只补差，忙的\n连接不会变成“数据 + 背景”双份。写了 `background` 就**替换**现在那个固定 1 字节帧，\n不是叠加。\n\n## 3. 提案 B：tick 定时器（TPS / MSPT / interval 三别名）+ 抖动\n\n`tickInterval` 从常量变成配置。同一件事给三个名字，**三选一**，设多个直接报错：\n\n```json\n\"tick\": { \"tps\": 20 }            // MC：每秒 tick 数，可小数（模拟降 TPS）\n\"tick\": { \"mspt\": 50 }           // MC：毫秒每 tick，= 1000 / tps\n\"tick\": { \"interval\": \"50ms\" }   // 纯代理视角：tick 间隔，Go duration\n```\n\n- 为什么不只留一个：懂 MC 的人只知道 TPS / MSPT，纯代理的人不知道这两个词，也懒得\n  换算；`interval` 是给后者的自解释名字，三者等价。\n- 默认（不写 `tick`）：20 TPS / 50 ms，与现在一致。\n- `jitter`：每次 tick 的间隔 = 基础间隔 + 在范围内均匀取的偏移，默认 `0`（关闭）：\n\n  ```json\n  \"tick\": { \"tps\": 20, \"jitter\": \"0-12ms\" }\n  ```\n\n  真实服务器的 tick 只会变长（lag），所以 `\"0-12ms\"` 比 `\"±12ms\"` 更接近；写\n  `\"12ms\"` 等价于 `\"0-12ms\"`。\n- 待定：本 tick 的多帧要不要在 tick 内**分散**写（每帧间隔 0.5–10 ms），而不是现在\n  这样合成一次 `Write` 连发。真实客户端每 tick 的几个包确实有亚 tick 间隔。\n\n## 4. 提案 C：配置拆成 `clients` / `servers`\n\n### 4.1 为什么现在拆\n\n- 新加的 `background` 和 `tick` 天生按侧区分：客户端发 c2s、服务端发 s2c。放在今天的\n  单一平铺配置里只能再加一层 `c2s` / `s2c` map，或者让两端的字段互相“在本侧被忽略”。\n- 现有平铺配置已经混了仅客户端（`hostname`、`protocolVersion`、`yggdrasil` 账号）和\n  仅服务端（`yggdrasil` 校验端点）的字段，写在错误的一侧只会被静默忽略。\n- 这就是 #7455 / #7456 最早提的拆分，当时的结论是“目前没看到明显优势”先不分。现在\n  新增的两个 knob（`tick`、`background`）都是按侧的，拆分才第一次有明确收益。\n- 当时 RPRX 的具体顾虑是“分开就不好表达连续两次 c2s / 先 s2c”。这条提案保留\n  `paddings` 作为**有序时间线**（只是换个位置放），不把它拆成方向 map，所以顺序表达\n  能力不丢；拆开的只是稳态这种“每侧独立”的字段。\n\n### 4.2 形状（`header-custom` 式）\n\n```json\n\"settings\": {\n  \"clients\": [ { ... 客户端完整配置 ... } ],\n  \"servers\": [ { ... 服务端完整配置 ... } ]\n}\n```\n\n每侧一条完整配置，用在哪一侧就只读那一侧。角色由使用位置决定（outbound 读\n`clients`，inbound 读 `servers`），不需要用户自己标。\n\n### 4.3 完整例子（示意，`paddings` 省略）\n\n```json\n{\n  \"clients\": [{\n    \"password\": \"xmc-password\",\n    \"profiles\": [{ \"username\": \"TestUser\", \"uuid\": \"00112233-4455-6677-8899-aabbccddeeff\",\n                   \"texturesValue\": \"tv\", \"texturesSignature\": \"ts\" }],\n  "
     },
     {
      "number": 7208,
@@ -138,10 +171,21 @@
      "is_pr": false,
      "state": "open",
      "created_at": "2026-10-20T14:40:01Z",
-     "updated_at": "2026-11-28T22:04:20Z",
+     "updated_at": "2026-11-29T03:20:07Z",
      "user": "4erdenko",
      "url": "https://github.com/XTLS/Xray-core/issues/7208",
      "body": "### Integrity requirements\n\n- [X] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [X] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [X] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [X] I searched issues and did not find any similar issues.\n- [X] The problem can be successfully reproduced in the latest Release\n\n### Description\n\n> 简述：在 v26.10.17（与 main 相同）中，如果 XDRIVE 客户端在下载中途消失（进程被杀或断网），服务端无法察觉：它会继续从目标读取，并把剩余的整个响应写入存储（复现中 20 秒内写入约 235 MiB、607 个对象）。这些对象要等服务端的 mux 子连接自行结束后才会被清理（约 2.7–13 分钟），期间该会话仍被持续 LIST 轮询。原因是 XDRIVE 既没有对端存活检测，也没有背压。\n\nVersion: v26.10.17 (`92ccc93`, the newest release and the same commit as current `main`), `network: \"xdrive\"`, `service: \"local\"`. XDRIVE is only in the pre-releases since v26.9.30; it is not in v26.3.27. The session logic involved does not depend on the backend, so remote backends behave the same way.\n\nWhen an XDRIVE client disappears in the middle of a download (process killed, network lost, which is common for mobile clients), the server does not notice:\n\n1. It keeps reading from the target and writes the whole remaining response into the storage. In the repro the client had received 22 MiB of a 256 MiB body; within 20 s after the client was killed the server wrote 246,869,084 bytes in 607 objects.\n2. These objects stay until the server-side mux sub-connection ends on its own: about 2.7 min when the target closes the connection after the body, about 13 min with a keep-alive target. Meanwhile the dead session is still polled (about 2 LIST per second).\n3. The server logs nothing after the client is gone, even at `debug`.\n\nWith a remote backend every abandoned download can upload hundreds of MiB into the storage account, consume API quota and leave the objects there for minutes.\n\nIf only the application connection is closed while the client stays alive (curl killed), the server stops writing within about 5 s and the folder is cleaned up, so the problem is specific to the peer disappearing.\n\n| 256 MiB body at 16 MiB/s, `sessionTtlSeconds: 30` | storage at +30 s | +90 s | +180 s | server kept writing |\n|---|---|---|---|---|\n| download completes (control) | 0 B | 0 B | 0 B | no |\n| client `kill -9` after ~2 s | 246,869,084 B / 607 objects | same | same | yes, the whole remaining body |\n| client `SIGTERM` after ~2 s | 246,394,446 B / 515 objects | same | same | yes |\n| curl killed, client alive | 0 B (one `.end`) | 0 B | 0 B | no, stopped within ~5 s |\n| client `kill -9`, keep-alive target, watched 900 s | 246,453,796 B | same | same | yes; empty only at ~750–780 s |\n| client `kill -9`, target sends `Connection: close` | 246,485,923 B | same | 0 B | yes; empty at ~165 s |\n\n**Cause**\n\n- `Listener.claim` marks the session active (`transport/internet/xdrive/xdrive.go:225`); the mark is removed only in the connection's `onClose` (`xdrive.go:234`). `collect()` skips active sessions (`xdrive.go:267-269`), so the folder of a dead session is not collected while the server-side connection is open.\n- That connection is closed only when the inbound handler returns (`app/proxyman/inbound/worker.go:123-127`), i.e. after the server-side mux session ends. XDRIVE has no peer liveness signal: no heartbeat, no idle timeout. `Conn.receive` blocks on the reader channel (`conn.go:53-61`), `walReader.poll` returns quietly on an empty listing (`wal.go:295-297`), `holeTimeout` fires only when later segments exist (`wal.go:312-321`), EOF comes only from a `.end` object (`wal.go:365`).\n- No backpressure: `walWriter.Write` appends to the buffer and `flushLocked` starts `go w.upload` (`wal.go:73-91`, `wal.go:127-156`); the semaphore in `upload` limits concurrent `Put`s, not unconsumed data (`wal.go:161-166`). Segments are deleted only by the peer's reader, so nothing limits what"
+    },
+    {
+     "number": 7514,
+     "title": "Remove routing Dispatcher.Dispatch in favor of DispatchLink",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-11-28T19:32:40Z",
+     "updated_at": "2026-11-29T07:25:40Z",
+     "user": "svlavr",
+     "url": "https://github.com/XTLS/Xray-core/pull/7514",
+     "body": "Draft for now"
     },
     {
      "number": 7429,
@@ -153,17 +197,6 @@
      "user": "Meo597",
      "url": "https://github.com/XTLS/Xray-core/pull/7429",
      "body": "https://github.com/XTLS/Xray-core/issues/7419#issuecomment-6907616077"
-    },
-    {
-     "number": 7357,
-     "title": "chore(finalmask): code clean",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-11-09T09:52:21Z",
-     "updated_at": "2026-11-28T17:11:31Z",
-     "user": "LjhAUMEM",
-     "url": "https://github.com/XTLS/Xray-core/pull/7357",
-     "body": ""
     },
     {
      "number": 7512,
@@ -197,17 +230,6 @@
      "user": "Rerowros",
      "url": "https://github.com/XTLS/Xray-core/pull/7513",
      "body": "### Problem\n\nIn `transport/internet/httpupgrade/dialer.go`, `ConnRF.Read` creates `bufio.NewReaderSize(c.Conn, len(b))` and then drains buffered bytes with:\n\n```go\nreturn reader.Read(b[:reader.Buffered()])\n```\n\nGo's `bufio.NewReaderSize` enforces a minimum buffer size of 16 bytes, so `reader.Buffered()` can exceed `len(b)` (and `cap(b)`) whenever the peer sends initial payload bytes in the same packet as the `101 Switching Protocols` response:\n\n1. **Default `Ed == 0` (`dialhttpUpgrade` calls `connRF.Read([]byte{})`, `cap(b) == 0`):** `b[:reader.Buffered()]` panics with `runtime error: slice bounds out of range [:N] with capacity 0` and crashes the Xray process.\n2. **`Ed > 0` with small `len(b)` (e.g. VLESS `DecodeResponseHeader` calling `ReadFullFrom(conn, 1)` where `len(b) == 1, cap(b) == 8192`):** `b[:reader.Buffered()]` slices past `len(b)` into the caller's backing array and returns `n > len(b)`, corrupting protocol framing.\n\n### Fix\n\n- Keep the `*bufio.Reader` on `ConnRF` only while buffered payload remains after `http.ReadResponse`, then release it (`c.reader = nil`) as soon as drained.\n- Preserve deferred `bufio.Reader` errors (such as `io.EOF` / `close_notify` arriving in the same read as `101` or its buffered payload): return them immediately on `101 + EOF` (`Buffered() == 0`), or on the next `Read` after delivering buffered bytes so callers like `buf.BufferedReader` do not discard the final bytes.\n- Add unit tests covering pipelined `101 + payload` on `Dial` (`Ed == 0`), `len(b) < Buffered() <= cap(b)`, non-blocking zero-length `Read`, and `data + error` returned in the same read.\n\nRelated to #7511 (server side).\n"
-    },
-    {
-     "number": 7455,
-     "title": "XMC: 20 Hz tick-driven data shaping / XMC：20Hz 按 tick 驱动的数据整形",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-11-22T03:25:45Z",
-     "updated_at": "2026-11-28T15:55:09Z",
-     "user": "yandujun363",
-     "url": "https://github.com/XTLS/Xray-core/issues/7455",
-     "body": "> **Revision note / 修订说明**\n>\n> This issue originally proposed splitting the XMC config into `clients`/`servers` blocks. After the discussion (RPRX: the split has no clear advantage yet, keep the config as-is; switch the data path to 20 Hz instead, breaking is fine), the split was dropped and the PR #7456 was repurposed. To avoid opening a duplicate issue, this issue is updated in place: the title and description now track the 20 Hz data shaping.\n>\n> 本 issue 最初提出把 XMC 配置拆成 `clients`/`servers` 区块。讨论后（RPRX：暂时没看到拆分的明显优势，配置先别动；改为 20Hz 发数据，可以 breaking），拆分方案已放弃，#7456 也随之改成了 20Hz 实现。为避免再开一个重复 issue，这里直接原地更新标题和说明，改为跟踪 20Hz 数据整形。\n\n### Problem / 问题\n\nAfter the login/configuration handshake, XMC currently wraps proxy writes in `xmc:data` custom payloads immediately (up to 24 KiB each). An idle connection therefore emits no packets, and a busy one becomes a bulk TCP stream.\n\nReal Minecraft is not a bandwidth-driven stream; it is a 20 TPS (50 ms) clock:\n\n- both directions keep sending small packets even while idle (the client's per-tick packet, the server's entity/world updates);\n- [Tick#Game process](https://minecraft.wiki/w/Tick#Game_process) flushes queued packets once per tick;\n- chunk loading is tick-shaped too: [Chunk Batch Received](https://minecraft.wiki/w/Java_Edition_protocol/Packets#Chunk_Batch_Received) reports a \"chunks per tick\" rate, the server waits for batch acknowledgements, and [Chunk Batch Finished](https://minecraft.wiki/w/Java_Edition_protocol/Packets#Chunk_Batch_Finished) targets roughly half of the available bandwidth;\n- the 26.3 capture in #7423 shows packet rates near multiples of 20/s in both directions: idle c2s 21 pkt/s / 89 B/s, s2c 41 pkt/s / 5.6 KB/s; running 43/697 and 99/69K; join 2.2 MB / 12 s.\n\nXMC 目前握手完成后会立即把代理写入封成 `xmc:data` 载荷（每块最多 24 KiB）：空闲时没有包，忙时就是一条 bulk TCP 流。\n\n真实 Minecraft 不是带宽驱动的流，而是 20 TPS（50ms）的时钟：\n\n- 空闲时双向也持续有小包（客户端每 tick 的包、服务端的实体/世界更新）；\n- [Tick#Game process](https://minecraft.wiki/w/Tick#Game_process) 每 tick 才 flush 一次队列里的包；\n- 区块加载同样按 tick 整形：[Chunk Batch Received](https://minecraft.wiki/w/Java_Edition_protocol/Packets#Chunk_Batch_Received) 上报的是 \"chunks per tick\"，服务端要等 batch ack，[Chunk Batch Finished](https://minecraft.wiki/w/Java_Edition_protocol/Packets#Chunk_Batch_Finished) 还把目标压在约一半带宽；\n- #7423 的 26.3 抓包显示双向包率都接近 20/s 的整数倍：挂机 c2s 21 包/s / 89 B/s、s2c 41 包/s / 5.6 KB/s；跑动 43/697 与 99/69K；进服 2.2 MB / 12 s。\n\n### Proposal / 方案（implemented in #7456）\n\nAfter the handshake, queue proxy writes and flush them once per 50 ms game tick:\n\n- every tick writes one small `xmc:pad` frame, so an idle connection keeps the 20 Hz cadence in both directions;\n- queued data is split into `xmc:data` payloads of at most 24 KiB and emitted inside the same tick batch;\n- no artificial bandwidth cap: a busy tick may carry several payloads, like a Minecraft chunk burst;\n- `Close` flushes the queued tick before closing the connection, so the last bytes are not dropped.\n\nThe startup `paddings` schedule and the configuration format are unchanged. This is a breaking wire change for XMC (old and new peers do not pair), which is acceptable for a finalmask mask.\n\n握手完成后把代理写入入队，每 50ms 游戏 tick flush 一次：\n\n- 每个 tick 固定发一个小 `xmc:pad` 帧，保证空闲时双向都有 20Hz 节拍；\n- 队列数据按 24 KiB 拆成 `xmc:data` 载荷，在同一个 tick 批次里发出；\n- 不设人为带宽上限：忙的 tick 可以带多个载荷，像 MC 的区块 burst；\n- `Close` 前先 flush 队列，避免最后几个字节丢失。\n\n启动阶段的 `paddings` 预置和配置格式不变。对 XMC 是 breaking 的线格式变更（新旧端不能互配），对 finalmask 来说可以接受。\n\n### Scope / 范围\n\n- One padding frame per tick per direction for now; the packet-count/size distribution is not yet state-dependent (idle/walk/loading).\n- The vanilla chunk-batch/credit shape is not reproduced yet; this change only adds the 20 Hz cadence.\n- The config split (`clients`/`servers`) is dropped; see the revision note.\n\n- 目前每个 tick 每方向一个 padding 帧，包数/尺寸分布还没按状态（idle/walk/loading）区分；\n- 还没复刻 vanilla 的 chunk batch/信用窗口，仅加入 20Hz 节拍；\n- 配置拆分（`clients`/`servers`）已放弃，见顶部修订说明。\n\n### Tests / 测试\n\nUnit: `go test ./transport/internet/finalmask/xmc/` covers the tick cadence, per-tick b"
     },
     {
      "number": 7508,
@@ -439,53 +461,162 @@
      "user": "Fangliding",
      "url": "https://github.com/XTLS/Xray-core/pull/7492",
      "body": "解决了之前netlink性能低于暴力搜索的问题 不过并没有高多少 linux我是在开发虚拟机上测的也没那么多fd用来压测 不过是比现在好了一点"
-    },
-    {
-     "number": 3001,
-     "title": "Fix tcp connections leaks (at least most of them)",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2024-02-06T07:44:07Z",
-     "updated_at": "2026-11-27T07:25:33Z",
-     "user": "deorth-kku",
-     "url": "https://github.com/XTLS/Xray-core/pull/3001",
-     "body": "I've been noticing some memory/goroutine leaks for quiet some time.  Lately I found out that tcp connections was also leaking, I think this might be the reason.  \r\nHere is what i find:\r\n1.  tls.Conn.Close() can block indefinitely. See golang/go#31224. I copied the idea from golang.org/x/net/http2, forcefully close tcp connection if tls.Conn.Close() does not return after a timeout. However, instead of a hardcoded 250ms timeout, I make it configurable in tlsSettings/realitySettings. For now, the default value is 0, which means it will be no timeout.\r\n2. We should use tls.Conn.HandshakeContext(ctx) instead of tls.Conn.Handshake().  tls.Conn.Handshake() can also block indefinitely if the server does not properly respond.\r\n3. I also find somewhere use a websocket.Dialer.Dial(), and replace it with websocket.Dialer.DialContext(). I saw websocket use a large chunk of my memory in pprof and I think this might be the problem.\r\n![image](https://github.com/XTLS/Xray-core/assets/23164110/68862b2e-0e3f-4375-9e3b-f82ecb8b7e99)\r\n\r\n\r\n"
-    },
-    {
-     "number": 6454,
-     "title": "tun模式存在dns泄漏",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-07-08T18:59:39Z",
-     "updated_at": "2026-11-27T01:36:34Z",
-     "user": "PhoenixNil",
-     "url": "https://github.com/XTLS/Xray-core/issues/6454",
-     "body": "### 完整性要求\n\n- [x] 我读完了 issue 模板中的所有注释，确保填写符合要求。\n- [x] 我保证阅读了文档，了解所有我编写的配置文件项的含义，而不是大量堆砌看似有用的选项或默认值。\n- [x] 我提供了完整的配置文件和日志，而不是出于自己的判断只给出截取的部分。\n- [x] 我搜索了 issues, 没有发现已提出的类似问题。\n- [x] 问题在 Release 最新的版本上可以成功复现\n\n### 描述\n\n开启tun模式会出现dns泄漏的问题\n\n### 重现方式\n\n把v2rayN的config.json 文件复制到xray目录下面 用 .\\xray.exe -c config.json 然后访问各种检测dns泄漏网站会出现dns泄漏的问题\n\n<img width=\"1389\" height=\"891\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/461dbd58-53bc-456c-8874-b5faca3e63f7\" />\n\n### 客户端配置\n\n{\n  \"log\": {\n    \"loglevel\": \"debug\",\n    \"dnsLog\": true\n  },\n  \"dns\": {\n    \"servers\": [\n      {\n        \"address\": \"223.5.5.5\",\n        \"domains\": [\n          \"geosite:cn\",\n          \"geosite:private\"\n        ],\n        \"skipFallback\": true\n      },\n      {\n        \"address\": \"8.8.8.8\"\n      }\n    ],\n    \"queryStrategy\": \"UseIPv4\",\n    \"disableCache\": false\n  },\n  \"inbounds\": [\n    {\n      \"tag\": \"tun-in\",\n      \"protocol\": \"tun\",\n      \"settings\": {\n        \"name\": \"xray0\",\n        \"mtu\": 1500,\n        \"gateway\": [\n          \"10.0.0.1/16\",\n          \"fc00::1/64\"\n        ],\n        \"dns\": [\n          \"1.1.1.1\",\n          \"8.8.8.8\"\n        ],\n        \"userLevel\": 0,\n        \"autoSystemRoutingTable\": [\n          \"0.0.0.0/0\",\n          \"::/0\"\n        ],\n        \"autoOutboundsInterface\": \"auto\"\n      },\n      \"sniffing\": {\n        \"enabled\": true,\n        \"destOverride\": [\n          \"http\",\n          \"tls\",\n          \"quic\"\n        ]\n      }\n    },\n    {\n      \"tag\": \"mixed-in\",\n      \"protocol\": \"socks\",\n      \"listen\": \"127.0.0.1\",\n      \"port\": 16890,\n      \"settings\": {\n        \"auth\": \"noauth\",\n        \"udp\": true\n      }\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"tag\": \"proxy\",\n      \"protocol\": \"shadowsocks\",\n      \"settings\": {\n        \"servers\": [\n          {\n            \"address\": \"\",\n            \"port\": ,\n            \"method\": \"2022-blake3-aes-128-gcm\",\n            \"password\": \"\"\n          }\n        ]\n      },\n      \"streamSettings\": {\n        \"network\": \"tcp\"\n      }\n    },\n    {\n      \"tag\": \"direct\",\n      \"protocol\": \"freedom\",\n      \"settings\": {}\n    },\n    {\n      \"tag\": \"block\",\n      \"protocol\": \"blackhole\",\n      \"settings\": {}\n    },\n    {\n      \"tag\": \"dns-out\",\n      \"protocol\": \"dns\"\n    }\n  ],\n  \"routing\": {\n    \"domainStrategy\": \"AsIs\",\n    \"rules\": [\n      {\n        \"type\": \"field\",\n        \"inboundTag\": [\n          \"tun-in\"\n        ],\n        \"port\": \"53\",\n        \"outboundTag\": \"dns-out\"\n      },\n      {\n        \"type\": \"field\",\n        \"outboundTag\": \"direct\",\n        \"process\": [\n          \"self/\",\n          \"xray/\"\n        ]\n      },\n      {\n        \"type\": \"field\",\n        \"outboundTag\": \"block\",\n        \"network\": \"udp\",\n        \"port\": \"443\"\n      },\n      {\n        \"type\": \"field\",\n        \"outboundTag\": \"proxy\",\n        \"domain\": [\n          \"geosite:google\"\n        ]\n      },\n      {\n        \"type\": \"field\",\n        \"outboundTag\": \"direct\",\n        \"domain\": [\n          \"geosite:cn\",\n          \"geosite:private\"\n        ]\n      },\n      {\n        \"type\": \"field\",\n        \"outboundTag\": \"direct\",\n        \"ip\": [\n          \"geoip:cn\",\n          \"geoip:private\"\n        ]\n      },\n      {\n        \"type\": \"field\",\n        \"outboundTag\": \"proxy\",\n        \"network\": \"tcp,udp\"\n      }\n    ]\n  }\n}\n\n### 服务端配置\n\n由于是机场无法提供\n\n### 客户端日志\n\n[新建 文本文档.txt](https://github.com/user-attachments/files/29813900/default.txt)\n太大超过65536个字符\n\n### 服务端日志\n\n机场节点无法提供"
-    },
-    {
-     "number": 7485,
-     "title": "Bump lukechampine.com/blake3 from 1.5.1 to 1.5.2",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-11-26T00:12:43Z",
-     "updated_at": "2026-11-27T00:11:30Z",
-     "user": "dependabot[bot]",
-     "url": "https://github.com/XTLS/Xray-core/pull/7485",
-     "body": "Bumps lukechampine.com/blake3 from 1.5.1 to 1.5.2.\n\n[![Dependabot compatibility score](https://dependabot-badges.githubapp.com/badges/compatibility_score?dependency-name=lukechampine.com/blake3&package-manager=go_modules&previous-version=1.5.1&new-version=1.5.2)](https://docs.github.com/en/github/managing-security-vulnerabilities/about-dependabot-security-updates#about-compatibility-scores)\n\nDependabot will resolve any conflicts with this PR as long as you don't alter it yourself. You can also trigger a rebase manually by commenting `@dependabot rebase`.\n\n[//]: # (dependabot-automerge-start)\n[//]: # (dependabot-automerge-end)\n\n---\n\n<details>\n<summary>Dependabot commands and options</summary>\n<br />\n\nYou can trigger Dependabot actions by commenting on this PR:\n- `@dependabot rebase` will rebase this PR\n- `@dependabot recreate` will recreate this PR, overwriting any edits that have been made to it\n- `@dependabot show <dependency name> ignore conditions` will show all of the ignore conditions of the specified dependency\n- `@dependabot ignore this major version` will close this PR and stop Dependabot creating any more for this major version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this minor version` will close this PR and stop Dependabot creating any more for this minor version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this dependency` will close this PR and stop Dependabot creating any more for this dependency (unless you reopen the PR or upgrade to it yourself)\n\n\n</details>"
-    },
-    {
-     "number": 7498,
-     "title": "Bump lukechampine.com/blake3 from 1.5.1 to 1.5.3",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-11-27T00:11:18Z",
-     "updated_at": "2026-11-27T00:11:22Z",
-     "user": "dependabot[bot]",
-     "url": "https://github.com/XTLS/Xray-core/pull/7498",
-     "body": "Bumps lukechampine.com/blake3 from 1.5.1 to 1.5.3.\n\n[![Dependabot compatibility score](https://dependabot-badges.githubapp.com/badges/compatibility_score?dependency-name=lukechampine.com/blake3&package-manager=go_modules&previous-version=1.5.1&new-version=1.5.3)](https://docs.github.com/en/github/managing-security-vulnerabilities/about-dependabot-security-updates#about-compatibility-scores)\n\nDependabot will resolve any conflicts with this PR as long as you don't alter it yourself. You can also trigger a rebase manually by commenting `@dependabot rebase`.\n\n[//]: # (dependabot-automerge-start)\n[//]: # (dependabot-automerge-end)\n\n---\n\n<details>\n<summary>Dependabot commands and options</summary>\n<br />\n\nYou can trigger Dependabot actions by commenting on this PR:\n- `@dependabot rebase` will rebase this PR\n- `@dependabot recreate` will recreate this PR, overwriting any edits that have been made to it\n- `@dependabot show <dependency name> ignore conditions` will show all of the ignore conditions of the specified dependency\n- `@dependabot ignore this major version` will close this PR and stop Dependabot creating any more for this major version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this minor version` will close this PR and stop Dependabot creating any more for this minor version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this dependency` will close this PR and stop Dependabot creating any more for this dependency (unless you reopen the PR or upgrade to it yourself)\n\n\n</details>"
     }
    ],
    "comments": [
+    {
+     "id": 7252465998,
+     "issue": 7514,
+     "issue_title": "Remove routing Dispatcher.Dispatch in favor of DispatchLink",
+     "created_at": "2026-11-29T07:25:39Z",
+     "user": "svlavr",
+     "url": "https://github.com/XTLS/Xray-core/pull/7514#issuecomment-7252465998",
+     "body": "@RPRX, I'd like your take on `core.Dial` in this PR. Previously, `routing.Dispatcher.Dispatch()` created two pipes through `getLink()`. `core.Dial` wrapped the resulting `Link` in `cnc.Connection` to return a `net.Conn` to the application. [Code on main](https://github.com/XTLS/Xray-core/blob/ded8443fee25bcaf5ae30f49d661199aef625cb8/core/functions.go#L48-L69)\n\nTo remove `routing.Dispatcher.Dispatch()` and `getLink()`, I moved this path to `DispatchLink()`. It takes an existing `Link`, so I created two `buf.Inbox` queues, one in each direction, and kept `cnc.Connection` for Go callers. In effect, I moved the same pair of intermediate queues and replaced the pipes with `Inbox` instances. [Code in this PR](https://github.com/svlavr/Xray-core/blob/6a5ae0e1c641081b871b1fe005cf8fc5bd304691/features/routing/dial.go#L13-L35)\n\nI've looked at ways to remove both queues. In Loopback, Fangliding passed the existing `Link` through directly. That let him remove `cnc.Connection` and both copy loops. For `core.Dial`, I tried returning the selected outbound's socket or protocol stream after route selection. This affects the public Go API, TCP and UDP opening through outbounds, VLESS/VMess Mux streams, the DNS outbound, routed DoH, and tagged dialing. [Loopback #6005](https://github.com/XTLS/Xray-core/pull/6005/files)\n\nHow do you think we should proceed?\n\n1. Keep both `Inbox` queues as a temporary solution in this PR. Decide later whether to revisit this in a follow-up PR or keep the current implementation.\n2. Rework `core.Dial` in this PR to remove the intermediate relay.\n\nDo you see another way to solve this?\n"
+    },
+    {
+     "id": 7251810639,
+     "issue": 7456,
+     "issue_title": "XMC finalmask: Vanilla 26.3 login from a version table, 20 Hz data shaping",
+     "created_at": "2026-11-29T06:22:00Z",
+     "user": "yandujun363",
+     "url": "https://github.com/XTLS/Xray-core/pull/7456#issuecomment-7251810639",
+     "body": "@Lynthar 所以请说明一下目前XMC的问题  \r\n"
+    },
+    {
+     "id": 7251513428,
+     "issue": 7455,
+     "issue_title": "XMC: 20 Hz tick-driven data shaping / XMC：20Hz 按 tick 驱动的数据整形",
+     "created_at": "2026-11-29T05:52:49Z",
+     "user": "Lynthar",
+     "url": "https://github.com/XTLS/Xray-core/issues/7455#issuecomment-7251513428",
+     "body": "“让 AI 对比 Chrome 的代码”需要一个能确定“现在差在哪、改完还差多少”的度量端，我写了一个：https://github.com/Lynthar/parrot-check 。在同一台 Linux 机器上起 Chrome for Testing 和 Xray，流量只走本机回环，各采 30 条首连，逐字段比 ClientHello、首包的 TLS 记录和开头的 h2 帧；Chrome 自己会随机化的字段（扩展顺序、GREASE、ECH 长度）用精确置换检验比分布。\n\n2026-11-28 的结果：133 指纹对 Chromium 133 的 ClientHello，45 项都没检出差异（29 项恒定且相同，16 项会变）；155 指纹（测的是主分支 `ded8443`，uTLS 与 v26.11.9 同一版）对 Chromium 155 只差扩展 `12e0`，这个扩展 Chrome for Testing 默认启动才发，加 `--disable-field-trial-config` 就没有。h2 这层 SETTINGS、WINDOW_UPDATE、首个 HEADERS 的 priority、伪头顺序四项恒定不同，Xray 普通请求头的顺序 30 条 30 种，REALITY 认证不过之后去取页面的请求也是同一套；这些都在 TLS 里面，只有终结 TLS 的一端看得到。逐项取值在 README。\n\n没采过 Windows / macOS 上的正式版 Chrome；样本都在仓库里。\n"
+    },
+    {
+     "id": 7251510746,
+     "issue": 7456,
+     "issue_title": "XMC finalmask: Vanilla 26.3 login from a version table, 20 Hz data shaping",
+     "created_at": "2026-11-29T05:52:33Z",
+     "user": "Lynthar",
+     "url": "https://github.com/XTLS/Xray-core/pull/7456#issuecomment-7251510746",
+     "body": "拿 `130a3e0` 的 XMC 服务端（口令模式）和原版 26.3 服务端（online-mode；`server.properties` 只改了监听地址、开了白名单，其余默认）在本机回环上各打了同一组 25 条登录前探测，每条三轮，三轮结果一致：9 条两边应答相同，16 条分得开（主分支 `ded8443` 是 19 条）。16 条归下来是六种：\n\n1. 静默连接关得晚。连上不发字节、握手后不发、发一个 HTTP 请求，原版都在 30 秒 FIN，XMC 默认配置下是 60 秒。这 60 秒是入站 `policy` 的 `handshake` 默认值，XMC 自己的 `handshakeTimeout` 是 2 分钟，两者取早的：把 `policy.levels.0.handshake` 设成 20 是 20 秒关，设成 150 是 120 秒关。发完 login start、收到加密请求后不应答，原版 30 秒时先发 `{\"translate\":\"multiplayer.disconnect.slow_login\"}` 再关，XMC 到期直接关。\n2. 旧版列表 ping 不回。发 `FE 01`，原版立即回 `FF` 踢出包（`§1`、`127`、`26.3`、`A Minecraft Server`、`0`、`20`）并关闭；只发 `FE`，回的是 `A Minecraft Server§0§20`。XMC 两种都不回，到期才关。\n3. 状态 JSON 多一个键。零人在线时原版是 `\"players\":{\"max\":20,\"online\":0}`，PR 发的是 `\"players\":{\"max\":20,\"online\":0,\"sample\":[]}`。\n4. 状态阶段的收尾。连发两个 status request，原版只答第一个，XMC 答两次；不发 status request 直接 ping，原版回 pong 后立即关，XMC 回 pong 后留到超时。\n5. 登录阶段的协议错误不回踢出包（#7493 的 A-5）。原版对同一类错误发的 `disconnect.genericReason` 是固定文本，实测四种：\n   - 名字含非法字符：`Internal Exception: java.lang.IllegalStateException: Invalid characters in username`\n   - 名字超过 16 个字符：`Internal Exception: io.netty.handler.codec.DecoderException: Failed to decode packet 'serverbound/minecraft:hello'`\n   - 第二个 login start：`Internal Exception: java.lang.IllegalStateException: Unexpected hello packet`\n   - 密钥应答解不开（全零）：`Internal Exception: java.lang.IllegalStateException: Protocol error`\n\n   XMC 这四种都不发踢出包。A-5 倾向保持静默关闭，理由是 Go 写不出可信的 Java 异常串；这四条在 26.3 上三轮都是同一串，可以照发。握手阶段的畸形输入（未定义的 intent、未定义的包号、帧长超过 21 位、帧长为零、非协议字节）原版也是什么都不回、立即关，XMC 与它一致，那部分不用动。\n6. 状态里报 26.3/777，登录却接受别的协议号。用 767 发 login start，原版 26.3 回 `{\"translate\":\"multiplayer.disconnect.incompatible\",\"with\":[\"26.3\"]}`，XMC 照发加密请求。我只测了 767，按 PR 描述表里的 768–776 应该一样。\n\n没测的：Yggdrasil 模式、登录之后的流量、客户端一侧。参照只有原版 26.3 这一套配置，探测没经过真实客户端和公网链路。\n\n探测目录、原版和 XMC 三轮的原始观测、出表脚本都在 https://github.com/Lynthar/parrot-check ，改完可以直接重跑：\n\n```\npython3 -m parrot_check.mcscan xmc --xray pr=./xray --out xmc.json\npython3 -m parrot_check.mcscan report --vanilla data/minecraft/vanilla-26.3.json --xmc xmc.json --out-dir out\n```\n"
+    },
+    {
+     "id": 7251475516,
+     "issue": 7357,
+     "issue_title": "chore(finalmask): code clean",
+     "created_at": "2026-11-29T05:48:54Z",
+     "user": "LjhAUMEM",
+     "url": "https://github.com/XTLS/Xray-core/pull/7357#issuecomment-7251475516",
+     "body": "> 首先你没有为这个 PR 提供任何描述，比如说它是否构成 #7372 的 block（虽然但是一个 TCP 一个 UDP 所以），**如果不删掉这部分代码就不好实现后续改进的话我觉得当然可以暂时牺牲 Vision 对 fm 的穿透能力、以后再设计**，但问题是这个 PR 现有的代码和描述并没有说它 block 了什么，而仅是删了 Vision 的穿透能力这不奇怪吗？这就是为什么不足以构成“无异议合并”\r\n\r\n你跟我说话像缺失上下文一样，早在 #7206 我就说过要做 clean，而且我这个好像是在 #7372 之前开的，反而我还要对后开的做解释？#6705 里我也表达过就几行写描述就是多余的，而且 https://github.com/XTLS/Xray-core/pull/7357#issuecomment-6817199862 这个完全可以是描述\r\n\r\n||\r\n\r\n我最后那句的意思是 fm 完全可以是 transport 的超集，在 ray 里要分开上限肯定降低"
+    },
+    {
+     "id": 7249984745,
+     "issue": 7208,
+     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
+     "created_at": "2026-11-29T03:20:07Z",
+     "user": "svlavr",
+     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7249984745",
+     "body": "@anonymously-hidden, I’d configure the skills and agents first, then pick a model for each role. I’d save Astra for the tasks that need it. For example, figuring out which two lines to change might take Astra. Once the change and the check are clear, Sol or even Terra can make the edit and verify it. That’s where a setup with defined roles and skills helps stretch the quota.\n\nAn OpenCode kit is a good idea. I’ll try to put one together soon."
+    },
+    {
+     "id": 7249963498,
+     "issue": 7514,
+     "issue_title": "Remove routing Dispatcher.Dispatch in favor of DispatchLink",
+     "created_at": "2026-11-29T03:18:01Z",
+     "user": "svlavr",
+     "url": "https://github.com/XTLS/Xray-core/pull/7514#issuecomment-7249963498",
+     "body": "I updated the draft to [`6a5ae0e`](https://github.com/XTLS/Xray-core/pull/7514/commits/6a5ae0e1c641081b871b1fe005cf8fc5bd304691). This fixes a Shadowsocks 2022 race between the first TCP response write and asynchronous writer closure.\n\n<details>\n<summary>Change, verification, and remaining checks</summary>\n\n- **Change.** The SS2022 codec now publishes its lazily initialized response writer atomically. The existing mutex still serializes the first encrypted header. The steady-state write path reads the published writer once. Closing the writer before its first payload still emits the authenticated empty response. The follow-up touches one existing file, +19/−14. [SS2022 response writer](https://github.com/svlavr/Xray-core/blob/6a5ae0e1c641081b871b1fe005cf8fc5bd304691/proxy/shadowsocks_2022/stream.go#L520)\n- **Regression control.** A registered outbound holds the first physical SS2022 response write, starts closing its writer, then releases the frame. Official main `ded8443f` passed three runs. The same control reproduced the read/write race on `d8f1e17`. The exact new commit passed 12 repetitions with `-race`.\n- **Related checks.** The complete selected run on this source tree passed 54 checks with `-race`, including the SS2022 empty response, stale UDP peer, deferred TCP replies, and Mux sibling cases. The exact commit compiled 175 Go package entries on Windows. Format and protobuf checks passed locally.\n- **Scope and remaining validation.** This is a lifecycle fix for the migrated response writer. The UDP worker and transport-level `sockopt.dialerProxy` queues retain their upstream scope. The published draft now contains 28 files, +987/−988 against main. [GitHub checks for this head](https://github.com/XTLS/Xray-core/pull/7514/checks) and maintainer review are the remaining merge gates.\n\n</details>\r\n"
+    },
+    {
+     "id": 7249936101,
+     "issue": 7208,
+     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
+     "created_at": "2026-11-29T03:15:20Z",
+     "user": "anonymously-hidden",
+     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7249936101",
+     "body": "~~I might need to set this up later, right now, I'm overwhelmed with bunch of personal deeds, I need to handle them and take my time on this; for now, I can only work with ordinary AI Work; The instructions should Also take affect, ( I hope you could issue it for OpenCode aswell )~~"
+    },
+    {
+     "id": 7249921864,
+     "issue": 7456,
+     "issue_title": "XMC finalmask: Vanilla 26.3 login from a version table, 20 Hz data shaping",
+     "created_at": "2026-11-29T03:13:57Z",
+     "user": "yandujun363",
+     "url": "https://github.com/XTLS/Xray-core/pull/7456#issuecomment-7249921864",
+     "body": "靠，第一次修的时候忘记开推理了，只能硬等跑完，然后又开了新会话，要求跑好测试和确认，这边看看有没有什么问题"
+    },
+    {
+     "id": 7249911033,
+     "issue": 7208,
+     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
+     "created_at": "2026-11-29T03:12:54Z",
+     "user": "svlavr",
+     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7249911033",
+     "body": "@anonymously-hidden, following up on the DevKit I mentioned earlier. I’ve updated the setup I use with skills and reviewer roles based on public PRs and discussions by RPRX, Fangliding, Meow, and others. Feel free to look through the whole kit. For `.114`, I’d try these three first. [DevKit update](https://github.com/XTLS/Xray-core/discussions/7515)\n\n- **`xray-rprx-review`** helps check the implementation against what RPRX proposed. For `.114`, I’d ask the agent to trace who creates and deletes the files and what tells the reader that the last bytes have arrived. [Skill](https://github.com/svlavr/xray-core-devkit/blob/main/.agents/skills/xray-rprx-review/SKILL.md)\n- **`xray-code-analysis`** helps find the Go code that relies on the frame header and FIN. That makes it easier to see which checks and waits need to carry over when the file body becomes raw payload. [Skill](https://github.com/svlavr/xray-core-devkit/blob/main/.agents/skills/xray-code-analysis/SKILL.md)\n- **`xray-fangliding-review`** helps check the new path through a normal Xray run. I’d start with the two cases you already mentioned, an interrupted read and a close while the last bytes are still in flight. In both cases, check exactly which bytes the client received and how the stream ended. [Skill](https://github.com/svlavr/xray-core-devkit/blob/main/.agents/skills/xray-fangliding-review/SKILL.md)"
+    },
+    {
+     "id": 7249904945,
+     "issue": 7208,
+     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
+     "created_at": "2026-11-29T03:12:19Z",
+     "user": "anonymously-hidden",
+     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7249904945",
+     "body": "Indeed, even before using these powerful models, I used to use GPT-6.1 Sol, though now even with GPT-6.2 Astra, Most of the implementations are revised by @RPRX , I can't take the risk on using GPT-6.2 Sol which is a less stronger Model.\n\n<img width=\"1487\" height=\"697\" alt=\"image\" src=\"https://github.com/user-attachments/assets/1f9cc089-c05f-48ef-8260-5908b955ad45\" />"
+    },
+    {
+     "id": 7249867375,
+     "issue": 7208,
+     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
+     "created_at": "2026-11-29T03:08:37Z",
+     "user": "svlavr",
+     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7249867375",
+     "body": "@anonymously-hidden, one thought on quota. I don’t know how you have OpenCode set up, but what’s worked for me is to keep GPT-6.2 Astra in the main conversation for architecture and decisions that affect the whole task. I use GPT-6.2 Sol with reasoning set to `high` for most of the hands-on work, like tracing code paths, making changes, running tests, and reviewing diffs. Sol handles most of that well, and this setup helps me stretch my quota."
+    },
+    {
+     "id": 7249749969,
+     "issue": 7208,
+     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
+     "created_at": "2026-11-29T02:57:21Z",
+     "user": "anonymously-hidden",
+     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7249749969",
+     "body": "~~I've Ran Out of Quota Again~~\nI've tried to implement what RPRX actually wants, @svlavr Let me apply and release .114, then that comparison would indeed be useful on new version.\nAI:\n\n> .113 still has CRC-32C, per-block headers, and FIN. I’ll replace those with raw media bodies and server-owned data files, keep the client’s creation rights to its announcement, and test both interrupted reads and close with the last payload still in flight.\n\n~~@RPRX If other than these changes or perhaps, misunderstandings by AI needs to be corrected and implemented, you may tell me.~~\n\nRegarding a Stable version, the choice is yours after All, Keep in mind that later versions e.g. .111 do not use the previous method, and they're eventually going to converge into raw direct method as you've explained and they're also in the test phase & under implementation & are not suitable for ordinary usage yet.\n\n~~in the new version that shall be released later, instead of slots.go, we'll have raw.go~~"
+    },
+    {
+     "id": 7249675863,
+     "issue": 7208,
+     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
+     "created_at": "2026-11-29T02:50:04Z",
+     "user": "svlavr",
+     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7249675863",
+     "body": "@anonymously-hidden, could you take a look at this local comparison against `.113`? I put the changes and focused tests in one commit. Feel free to pick up any part that looks useful. [Comparison commit](https://github.com/svlavr/xdrive-compare/commit/40319fb84ed095867b6d7a8056b8c2dfd39a1b5b)\n\nThe main changes reduce copying and allocations. On writes, the sender borrows each chunk until the accumulator has copied it. In the 2 MiB handoff benchmark, that removed 32 temporary allocations. On reads, if Drive returns a full HTTP `200` in response to `Range`, the reader reuses scratch space to verify the prefix it already delivered. With 75% of a 2 MiB frame replayed, allocations fell from 131 to 12.\n\nThe commit also removes a full-frame copy when building multipart uploads, uses a metadata-only `READ:n` for `EMPTY`, and simplifies announcement cleanup. It keeps the `.113` wire format, CRC, and Range recovery. I verified both pairings with stock `.113`, including recovery from an interrupted read and a lost PATCH reply. I did not see a consistent end-to-end speedup in the local fixture, so the result I can point to is lower allocation cost."
+    },
+    {
+     "id": 7249436175,
+     "issue": 7514,
+     "issue_title": "Remove routing Dispatcher.Dispatch in favor of DispatchLink",
+     "created_at": "2026-11-29T02:27:09Z",
+     "user": "svlavr",
+     "url": "https://github.com/XTLS/Xray-core/pull/7514#issuecomment-7249436175",
+     "body": "I updated the draft to [`d8f1e17`](https://github.com/XTLS/Xray-core/pull/7514/commits/d8f1e172ea55ec1bb642104461514ebbf60e5fe6). The follow-up preserves deferred TCP replies, separates request and reply shutdown in routed TCP DNS, and lets Shadowsocks 2022 finish writing its authenticated response before the zero uplink timeout closes the socket.\n\n<details>\n<summary>Changes, verification, and remaining work</summary>\n\n### Changes\n\n- **HTTP** `+24/−3`. Plain HTTP waits for the response writer to finish after a successful `DispatchLink` return. This preserves a deferred response and the existing accepted-upload drain. [HTTP handoff](https://github.com/svlavr/Xray-core/blob/d8f1e172ea55ec1bb642104461514ebbf60e5fe6/proxy/http/server.go#L208)\n- **TCP stream handoff** `+24/−6`. The inbound stays open while an outbound still owns the reply writer. Interrupting the request queue stops upload independently. Actual decoder errors still propagate. The codec writer closes before the `uplinkOnly` timeout is applied, so Shadowsocks 2022 can emit its authenticated empty response. [Stream handoff](https://github.com/svlavr/Xray-core/blob/d8f1e172ea55ec1bb642104461514ebbf60e5fe6/proxy/stream.go#L22)\n- **TCP DNS** `+16/−29`. The prepared routed request uses one existing request inbox. Its interruption wakes the reader while the exchange continues receiving the reply. Local TCP DNS writes the frame directly to the socket. [DNS exchange](https://github.com/svlavr/Xray-core/blob/d8f1e172ea55ec1bb642104461514ebbf60e5fe6/app/dns/nameserver_tcp.go#L136)\n\n### Verified\n\n- The same four caller-level controls passed on official main `ded8443f`, failed on the preceding draft `57f6d07`, and passed on this source tree. They cover deferred HTTP and Trojan replies, routed TCP DNS request interruption, and the authenticated empty Shadowsocks 2022 reply at `uplinkOnly: 0`.\n- The selected Windows run passed **49 race checks**. Seven focused controls also passed three times on the exact commit. The coverage profile exercised `handlePlainHTTP`, `DispatchStream`, and the TCP DNS exchange. The supplemental overlays contain only test files.\n- The exact commit compiled 175 Go package entries on Windows and passed the format and protobuf checks. Additional controls passed for Shadowsocks 2022 UDP socket rotation, real inner TLS 1.3 through Vision, and routed DoH HTTP/2 pooling.\n\n### Remaining\n\n- [GitHub Actions for the updated draft](https://github.com/XTLS/Xray-core/pull/7514/checks) is the remaining platform validation. The checks on `57f6d07` belong to that revision.\n- The physical UDP worker and `sockopt.dialerProxy` still use their upstream pipes. Their code matches main. Any migration of those endpoints is a separate scope decision.\n\n</details>\r\n"
+    },
+    {
+     "id": 7249203149,
+     "issue": 7208,
+     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
+     "created_at": "2026-11-29T02:05:26Z",
+     "user": "anonymously-hidden",
+     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7249203149",
+     "body": "~~I just Set up AI to do the work and I went to bed afterwards.~~\nDefinitely it's different, I'll apply your notes, In fact, This AI should be told everytime, I've also measured again, it doesn't even transfer data. I'm trying to fix the flaws, apply your concerns and try again, This might take a while, it's kind of the same as introducing new things over the old versions, it needs testing and feedback to make it out again.\n~~I'll be implementing some of them that I can, then report them to you, mainly, AI can't fulfill all the things at once, it must be told exactly what to do, you may have to write a command for it again.~~"
+    },
+    {
+     "id": 7249036688,
+     "issue": 7514,
+     "issue_title": "Remove routing Dispatcher.Dispatch in favor of DispatchLink",
+     "created_at": "2026-11-29T01:49:27Z",
+     "user": "svlavr",
+     "url": "https://github.com/XTLS/Xray-core/pull/7514#issuecomment-7249036688",
+     "body": "I updated the draft to [`57f6d07`](https://github.com/XTLS/Xray-core/pull/7514/commits/57f6d0760c81738ac22b7af1dbb445f435be14b1). All 12 callers have migrated from `routing.Dispatcher.Dispatch()` to `DispatchLink()`, and the old method and `getLink()` are gone. The update also fixes deferred UDP replies. All 23 GitHub checks passed.\n\n<details>\n<summary>Changes and verification</summary>\n\n### Routing and proxy paths\n\n- **Dispatcher.** `DispatchLink` routes the caller's endpoints. The old dispatcher-owned pipe pair is removed. Sniffing, route selection, and user statistics are still applied at the dispatcher. [Dispatcher](https://github.com/svlavr/Xray-core/blob/57f6d0760c81738ac22b7af1dbb445f435be14b1/app/dispatcher/default.go#L228) · [Routing interface](https://github.com/svlavr/Xray-core/blob/57f6d0760c81738ac22b7af1dbb445f435be14b1/features/routing/dispatcher.go#L15) · [Statistics writer](https://github.com/svlavr/Xray-core/blob/57f6d0760c81738ac22b7af1dbb445f435be14b1/app/dispatcher/stats.go#L19) · [HTTP presence context](https://github.com/svlavr/Xray-core/blob/57f6d0760c81738ac22b7af1dbb445f435be14b1/common/session/session.go#L50)\n- **Application dialing.** `core.Dial`, tagged dialing, and routed DoH use one shared `net.Conn` attachment to `DispatchLink`. The connection owns its bounded buffers and retains the caller context, forced outbound tag, and existing close behavior. The configured DNS outbound works through its existing `Process` method. [core/functions.go](https://github.com/svlavr/Xray-core/blob/57f6d0760c81738ac22b7af1dbb445f435be14b1/core/functions.go#L48) · [features/routing/dial.go](https://github.com/svlavr/Xray-core/blob/57f6d0760c81738ac22b7af1dbb445f435be14b1/features/routing/dial.go#L14) · [transport/internet/tagged/taggedimpl/impl.go](https://github.com/svlavr/Xray-core/blob/57f6d0760c81738ac22b7af1dbb445f435be14b1/transport/internet/tagged/taggedimpl/impl.go#L13) · [app/dns/nameserver_doh.go](https://github.com/svlavr/Xray-core/blob/57f6d0760c81738ac22b7af1dbb445f435be14b1/app/dns/nameserver_doh.go#L54) · [RPRX on Dial context](https://github.com/XTLS/Xray-core/pull/2024#issuecomment-1534122796)\n- **UDP association and reply lifetime.** The first datagram selects the route. Each datagram keeps its own destination. Upload interruption wakes the request side. The reply writer retains ownership after the handler returns, so an accepted deferred reply is delivered before EOF. An explicit dispatch error still ends the route. The SOCKS control connection cancels its UDP association, and Shadowsocks 2022 keeps its logical session across physical peer changes. [transport/internet/udp/dispatcher.go](https://github.com/svlavr/Xray-core/blob/57f6d0760c81738ac22b7af1dbb445f435be14b1/transport/internet/udp/dispatcher.go#L71) · [proxy/socks/server.go](https://github.com/svlavr/Xray-core/blob/57f6d0760c81738ac22b7af1dbb445f435be14b1/proxy/socks/server.go#L181) · [proxy/shadowsocks_2022/shadowsocks_2022.go](https://github.com/svlavr/Xray-core/blob/57f6d0760c81738ac22b7af1dbb445f435be14b1/proxy/shadowsocks_2022/shadowsocks_2022.go#L24) · [proxy/shadowsocks_2022/replay.go](https://github.com/svlavr/Xray-core/blob/57f6d0760c81738ac22b7af1dbb445f435be14b1/proxy/shadowsocks_2022/replay.go#L92) · [RPRX on UDP routing](https://github.com/XTLS/Xray-core/pull/7364#issuecomment-7147386144)\n- **TCP ingress.** Forward HTTP, Trojan, Shadowsocks, and the three Shadowsocks 2022 TCP paths hand off their codec endpoints and any bytes already read by the parser. The shared stream handoff owns the bounded upload buffer and timeout transitions. The old Shadowsocks 2022 TCP relay helper is removed. [proxy/http/server.go](https://github.com/svlavr/Xray-core/blob/57f6d0760c81738ac22b7af1dbb445f435be14b1/proxy/http/server.go#L205) · [proxy/trojan/server.go](https://github.com/svlavr/Xray-core/blob/57f6d0760c81738ac22b7af1dbb445f435be14b1/proxy/trojan/server.go#L240) · [proxy/shadowsocks/server.go](https://github.com/svlavr/Xray-core/blob/5"
+    },
     {
      "id": 7247364295,
      "issue": 7456,
@@ -1232,47 +1363,22 @@
      "user": "fanymagnet",
      "url": "https://github.com/XTLS/Xray-core/pull/7496#issuecomment-7215289918",
      "body": "Thanks, both points are in 148a57b7:\n\n- The description now has an **API** section on `FrameMetadata.Unmarshal`: external Go code that passes another `io.Reader` has to wrap it in a `buf.BufferedReader`, as `frame_test.go` does. Configuration and the wire format are unchanged.\n- `encodeBatch` reserves room in `frames` up front: `make(buf.MultiBuffer, 0, 2*min(len(*mb), batchFrames))`, that is a header and one payload buffer per frame, for up to four frames. For one TCP frame this is exactly your two slots. It also covers a batch of UDP packets, which used to grow the slice four times.\n\nLinux, the three cases you asked for plus four UDP packets (allocations and B/op per call; the benchmark also counts the `Session` and input `MultiBuffer` it creates):\n\n| | `a8411275` | two slots | this commit |\n| --- | ---: | ---: | ---: |\n| First TCP frame | 10, 316 B | 9, 308 B | 9, 308 B |\n| Next TCP frame, one buffer | 7, 296 B | 6, 288 B | 6, 288 B |\n| Next TCP frame, three buffers | 9, 440 B | 9, 448 B | 8, 448 B |\n| Four UDP packets | 14, 697 B | 13, 689 B | 11, 641 B |\n\nWith several payload buffers, two slots are not enough and the slice still grows once, so that case stays at 9. Reserving per frame saves it. Timings were within noise on this run; the full comparison against main and with #7494 is in the description.\n"
-    },
-    {
-     "id": 7206388074,
-     "issue": 7496,
-     "issue_title": "VLESS Multiplex, common/buf: Read and write frame length without allocations",
-     "created_at": "2026-11-27T00:21:09Z",
-     "user": "svlavr",
-     "url": "https://github.com/XTLS/Xray-core/pull/7496#issuecomment-7206388074",
-     "body": "I checked `a8411275`. The `SplitFirstBytes` case now works correctly: both bytes of the length come from the same packet. `serial.ReadUint16` also keeps its original signature.\n\nOne detail worth mentioning in the PR description is what the `FrameMetadata.Unmarshal` change means for Go callers. It used to accept any `io.Reader` and now requires a `*buf.BufferedReader`. The frame test is a concrete example: it previously passed an `io.MultiReader` directly. External code doing the same will need to update that call to compile against the new version. Xray itself already passes the required type. The configuration and wire format are unchanged.\n\nThere may be one more allocation to save in `encodeBatch`. For a frame with data, the first append puts the header buffer in `frames`. In the case I measured, that filled the slice to capacity, so appending the payload buffer made Go allocate a larger backing array.\n\nMy suggestion is to reserve two slots in `frames` when the frame has data. The header and one payload buffer then fit without growing the slice. This only reserves space for two buffer pointers. The wire format stays the same.\n\nI tried this on `a8411275` with a subsequent TCP frame carrying 300 bytes in one payload buffer. On Windows/amd64, allocations went from **7 to 6 per operation** and memory from **296 to 288 B/op**. The median across three runs went from **153.7 to 140.7 ns/op**.\n\nCould you compare three cases on Linux: the first TCP frame, a subsequent frame with one payload buffer, and a frame whose payload spans multiple buffers? In the last case the slice still has to grow, so it would be useful to see whether reserving two slots helps there too."
-    },
-    {
-     "id": 7206248782,
-     "issue": 7485,
-     "issue_title": "Bump lukechampine.com/blake3 from 1.5.1 to 1.5.2",
-     "created_at": "2026-11-27T00:11:25Z",
-     "user": "dependabot[bot]",
-     "url": "https://github.com/XTLS/Xray-core/pull/7485#issuecomment-7206248782",
-     "body": "Superseded by #7498."
-    },
-    {
-     "id": 7206190340,
-     "issue": 7496,
-     "issue_title": "VLESS Multiplex, common/buf: Read and write frame length without allocations",
-     "created_at": "2026-11-27T00:07:27Z",
-     "user": "fanymagnet",
-     "url": "https://github.com/XTLS/Xray-core/pull/7496#issuecomment-7206190340",
-     "body": "Thank you for the careful comparison — you are right about point 1, and that was a regression. Two `ReadByte` calls on a `SplitFirstBytes` reader take one byte from each packet. I've reworked the read side in a8411275:\n\n- `common/serial` and `BufferedReader.ReadByte` are back as on main, so the shared helper keeps its behavior.\n- New `BufferedReader.ReadUint16` reads the two bytes at once, like `io.ReadFull`. When the cached buffer holds more than two bytes and no `Splitter` is set, it decodes them in place, which is close to your variant. Otherwise it goes through `io.ReadFull` into a field of the reader, so it allocates nothing on either path.\n- `TestBufferedReaderReadUint16` covers your case: packets `01 02 09`, `03 04 09`, then `05 06` with `SplitFirstBytes` give `0x0102`, `0x0304`, `0x0506`. It also covers a stream across buffer boundaries, a truncated length and release of emptied buffers. The same cases pass with `serial.ReadUint16` on main.\n\nOn the signatures: `FrameMetadata.Unmarshal`, `readBlock` and `readPacket` take `*buf.BufferedReader`. Their only caller, `carrier.run`, already holds one. With `io.Reader`, the method would need a type assertion with a fallback that still allocates. The narrower type lets the compiler guarantee the allocation-free path instead. `serial.ReadUint16(io.Reader)` keeps its signature.\n\nLinux numbers (Go 1.27.4, Intel Core Ultra 7 266V, `-count=6`, benchstat medians):\n\n| | main | #7496 | #7496 + #7494 |\n| --- | ---: | ---: | ---: |\n| Frame length read | 14.3 ns, 1 alloc | 2.3 ns, 0 allocs | 2.4 ns, 0 allocs |\n| First TCP frame | 224.7 ns, 11 allocs | 217.8 ns, 10 allocs | 186.5 ns, 7 allocs |\n| Next TCP frames | 185.0 ns, 8 allocs | 178.3 ns, 7 allocs | 174.6 ns, 7 allocs |\n\nMy benchmark creates a `Session` on every iteration, so each count is one higher than yours. The deltas match: 10 → 9 → 6 for the first frame and 7 → 6 → 6 for the next ones. I've updated the description with the first-frame benchmark too.\n"
-    },
-    {
-     "id": 7205861935,
-     "issue": 7496,
-     "issue_title": "VLESS Multiplex, common/buf: Read and write frame length without allocations",
-     "created_at": "2026-11-26T23:47:29Z",
-     "user": "svlavr",
-     "url": "https://github.com/XTLS/Xray-core/pull/7496#issuecomment-7205861935",
-     "body": "I like this change. When I worked on the Multiplex migration in #7364, we were already writing frame metadata directly into the buffer, but we kept `serial.WriteUint16` for the payload length. Your change removes one more allocation per data frame. I’d keep the write side as it is.\n\nI compared a few read-side variants and found one case worth covering before merging.\n\n1. **Two `ReadByte` calls can produce a different value from one two-byte read.** With a `buf.BufferedReader` configured with `buf.SplitFirstBytes`, I supplied two packets containing `01 02` and `03 04`. The original code returned `0x0102` and left the second packet untouched. The PR returned `0x0103` and consumed both packets because the splitter releases the remainder of each packet after a read. The current Multiplex and DNS callers use the default splitter, but this changes the behavior of the shared `serial.ReadUint16` helper. I’d add a regression test for this case.\n\n2. **Reading the pair together also benchmarks well.** I tried decoding both bytes directly when they’re already buffered, with a two-byte `io.ReadFull` at the buffer boundary. That preserved the packet behavior and let me keep the existing `ReadUint16(io.Reader)` and `FrameMetadata.Unmarshal(io.Reader)` signatures. On Windows/amd64, median time to read a buffered length was **15.63 ns/op** on the base commit, **5.70 ns/op** on this PR, and **4.68 ns/op** with the two-byte variant. Both optimized versions measured **0 allocs/op**. The variant does add a specialized buffer method, so I’d be interested in how that trade-off looks on your Linux benchmark.\n\n3. **The first TCP frame is worth benchmarking separately.** In the posted `encodeBatch` benchmark, `s.first` stays `false`, so it measures a frame on an established stream. I also measured the first frame, which includes the destination address. Allocations per first frame were **10 on base, 9 with #7496, and 6 with #7496 + #7494**. For subsequent TCP frames, the counts were **7, 6, and 6**. That makes the contribution of each PR clear.\n\nMy suggestion is to keep the direct write, cover the packet-boundary case, and try the two-byte read on your setup before narrowing the exported interfaces."
     }
    ]
   },
   "amnezia-vpn/amnezia-client": {
    "issues": [
+    {
+     "number": 2932,
+     "title": "Windows: Application Split Tunneling ignores excluded applications and injects conflicting host routes",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-08-04T04:30:08Z",
+     "updated_at": "2026-11-29T01:50:00Z",
+     "user": "GhostlyMist",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/2932",
+     "body": "Environment\nOS: Windows 11 25H2\nAmneziaVPN: 5.0.0.5\nProtocol: AmneziaWG\nKillSwitch: Disabled\nSplit tunneling mode:\nApplications from the list should NOT use VPN\nProblem\n\nApplication Split Tunneling does not work.\n\nApplications added to the exclusion list continue to use the VPN interface instead of the local network.\n\nThe issue has been reproduced with multiple applications:\n\n1cv8c.exe\n1cv8s.exe\nbrowser.exe (Yandex Browser)\nping.exe\n\nNone of the excluded applications bypass the VPN.\n\nNetwork topology\nWindows PC\n    |\n192.168.40.4 (Linux gateway)\n    |\nCorporate VPN\n    |\n192.168.99.220 (1C Server)\n\nThe Windows PC has no direct route to the remote network.\n\nAll traffic is normally sent to the Linux gateway (192.168.40.4), which forwards packets through a corporate VPN.\n\nEverything works correctly until AmneziaVPN is enabled.\n\nWireGuard configuration\n\nThe generated WireGuard configuration is standard:\n\nAllowedIPs = 0.0.0.0/0\nAllowedIPs = ::/0\n\nNo routes for:\n\n192.168.40.0/24\n192.168.99.220\n\nexist in the WireGuard configuration.\n\nSteps to reproduce\nEnable Application Split Tunneling.\nSelect Applications from the list should NOT use VPN.\nAdd an application (for example ping.exe).\nConnect to AmneziaWG.\nRun:\ntracert 8.8.8.8\n\nExpected:\n\n192.168.40.4\n\nActual:\n\n10.8.1.0\n172.29.172.1\n...\n\nThe excluded application still uses the VPN.\n\nThe same behavior is observed with:\n\nbrowser.exe\n1cv8c.exe\n1cv8s.exe\nAdditional investigation\n\nWhile AmneziaVPN is running, it dynamically injects additional routes into the Windows routing table.\n\nExample:\n\n192.168.40.0/24      On-link    10.8.1.8\n192.168.40.119/32    On-link    10.8.1.8\n192.168.99.220/32    On-link    10.8.1.8\n\nThese routes are not present in the WireGuard configuration.\n\nAfter closing the AmneziaVPN client, these dynamically created routes immediately disappear.\n\nAdditional test\n\nA manual route was added:\n\nroute add 192.168.99.220 mask 255.255.255.255 192.168.40.4 if 15\n\nWindows routing table then contained:\n\n192.168.99.220/32 -> 192.168.40.4 (Ethernet)\n192.168.99.220/32 -> On-link 10.8.1.8\n\nDespite the manual route, Windows still selected the VPN route created by Amnezia.\n\nExpected behavior\n\nApplications listed in Split Tunneling should bypass the VPN.\n\nThe client should not inject conflicting host routes that force excluded applications through the VPN interface.\n\nActual behavior\n\nExcluded applications continue using the VPN because dynamically created host routes redirect traffic to the WireGuard interface.\n\nNotes\n\nThe issue was reproduced after upgrading to AmneziaVPN 5.0.0.5.\n\nThe same behavior was also observed on the previous client version.\n\nThe investigation included route analysis, traceroute testing, manual route injection, WireGuard configuration verification, and comparison of the routing table before connection, during connection, and after closing the client.\n\nInvestigation performed collaboratively with ChatGPT using a step-by-step diagnostic approach.\n"
+    },
     {
      "number": 3536,
      "title": "Feature: Editing the split-tunneling list while the VPN is enabled",
@@ -1371,20 +1477,18 @@
      "user": "JmAN-2003",
      "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3531",
      "body": "**Describe the bug**\nOn Windows, connecting to a self-hosted XRay server intermittently fails with ErrorCode 101 (Internal error) after about 10 seconds. The issue occurred on AmneziaVPN 5.1.0.6 and 5.1.1.10. The same XRay server has worked on my iPhone on the same network.\n\n**To Reproduce**\n1. Start Windows and open AmneziaVPN.\n2. Select XRay for the self-hosted server and click Connect.\n3. On some attempts, the app reports Error 101. Retrying later can succeed without changing the configuration.\n\n**Expected behavior**\nXRay should connect once the tunnel adapter's IPv4 address is ready.\n\n**Log files**\n- Windows service: `Timeout of waiting for IP assignment for \"tun2\" device`\n- App: `Failed to assign IP address for TUN`\n\n**Desktop**\n- Windows version and OS build: Windows 11 Version 26H2\n- AmneziaVPN: 5.1.1.10 (also observed on 5.1.0.6)\n\n**Additional context**\nAfter a failed attempt, PowerShell showed the `tun2 1` adapter as Up, with `10.33.0.2/32` in the Preferred state. This snapshot was taken after the failure, so I cannot confirm when the address became ready.\n\nOne possible cause is in `RouterWin::createTun`: it accepts\n`ERROR_OBJECT_ALREADY_EXISTS` but still waits for an address-change\nnotification. If the address is already ready and no new notification\narrives, this could explain the timeout. This is a hypothesis."
-    },
-    {
-     "number": 3532,
-     "title": "[Android 14–16] Oneway Binder ~512 KB overflow on large splitTunnelSites in VPN_CONFIG Intent + bitwise `and` bug in AmneziaActivity.kt:437",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-11-27T02:40:48Z",
-     "updated_at": "2026-11-27T02:40:48Z",
-     "user": "deadczarvc",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3532",
-     "body": "## Summary\nOn Android 16 (`arm64`, AmneziaVPN `v5.1.1.10` commit `c71e65d`), importing a full regional CIDR split-tunneling exclusion list (e.g. ~12,800 IPv4 CIDRs in `VpnAllExceptSites` / route mode 2, ~235 KB JSON -> ~515–540 KB UTF-16 `Parcel`) causes deterministic VPN service startup failure across AWG2, WireGuard, and Xray, even though the UI import itself succeeds without crashing.\n\nLog forensics revealed **three coupled defects** in the Android IPC and Foreground Service startup path:\n\n### Defect 1 (Critical IPC): Full `vpnConfig` (with `splitTunnelSites`) sent over oneway Binder (`~512 KB` cap)\n- `VpnConnection::appendSplitTunnelingConfig()` (`client/vpnConnection.cpp`) embeds the entire `splitTunnelSites` array into `vpnConfig` JSON, which `AmneziaActivity.startVpnService()` and `connectToVpn()` pass via `Intent.putExtra(\"VPN_CONFIG\", vpnConfig)` and `Messenger.send`.\n- A ~520 KB UTF-16 Parcel fits under the ~1 MB synchronous Binder limit (`Activity -> system_server`), so `AmneziaActivity` does not crash. However, `ActiveServices.sendServiceArgsLocked()` (`scheduleServiceArgs`) dispatches `onStartCommand` to `:amneziaAwgService` / `:amneziaXrayService` over an **asynchronous (`oneway`) Binder transaction**, which the kernel caps at `free_async_space` (~512 KB = 520,192 bytes).\n- **Cold start:** child process runs `AmneziaApplication.onCreate()` and dies in 13–20 ms before `AmneziaVpnService.onCreate()`, surfacing `Binding to the org.amnezia.vpn/... unexpectedly died`.\n- **Proposed fix:** Write `active_vpn_config.json` atomically into `Context.filesDir` (or pass via `ParcelFileDescriptor` / `ashmem`) and send only the file path + config generation ID in the `Intent` / `Messenger` bundle.\n\n### Defect 2 (Bitwise bug in `AmneziaActivity.kt:437`)\n- `bindService(it, serviceConnection, BIND_ABOVE_CLIENT and BIND_AUTO_CREATE)` uses Kotlin bitwise `and` (`0x08 & 0x01 == 0`) instead of `or` (`0x08 | 0x01 == 0x09`), passing `0` flags to `bindService`.\n\n### Defect 3 (Android 14–16 ForegroundService timeout in `AmneziaVpnService.kt`)\n- When the service process is already warm (e.g. triggered by system Always-on VPN with empty `LAST_CONF`), `onCreate()` and `onBind()` succeed, `scheduleServiceArgs` drops the oversized `onStartCommand` Parcel, `ServiceCompat.startForeground()` is never reached, and Android 16 kills the process after `30.016 s` with `ForegroundServiceDidNotStartInTimeException`.\n- **Proposed fix:** Call `ServiceCompat.startForeground()` immediately upon entering `onStartCommand()` (before heavy config parsing) and call `stopSelf()` cleanly after `startForeground()` if `LAST_CONF` is empty/invalid.\n\n## Related Issues & PRs\n- #2064 (Android 16 split tunneling failure)\n- #2735 (Large split-tunneling list startup degradation)\n- #2937 / #2939 (`IpSplitTunnelingController` CIDR handling)\n- #3262 (`app.log` vs `tunnel.log` live tail behavior when service dies pre-fork)\n- #3379, #3405, #3409 (Split tunneling route modes & `:amnezia*Service` crash-loop handling)\n"
     }
    ],
    "comments": [
+    {
+     "id": 7249042636,
+     "issue": 2932,
+     "issue_title": "Windows: Application Split Tunneling ignores excluded applications and injects conflicting host routes",
+     "created_at": "2026-11-29T01:50:00Z",
+     "user": "datExo",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/2932#issuecomment-7249042636",
+     "body": "Even if original poster has Kill Switch disabled, everyone else should check this setting. It is enabled by default and forces all traffic through VPN interface, regardless of whether Split Tunneling is enabled."
+    },
     {
      "id": 7225203531,
      "issue": 3447,
@@ -1481,17 +1585,6 @@
      "user": "h8192-adorie",
      "url": "https://github.com/HyNetworks/hysteria/issues/1724",
      "body": ""
-    },
-    {
-     "number": 1727,
-     "title": "security: harden ACL matching, authenticators, masquerade and log handling",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-11-27T04:09:34Z",
-     "updated_at": "2026-11-27T04:09:34Z",
-     "user": "ylh440104",
-     "url": "https://github.com/HyNetworks/hysteria/pull/1727",
-     "body": "## Problem\n\n- ACL rules are normalized to lower case but matched against the raw host name, so upper-case names bypass domain and geosite rules; the wildcard matcher also backtracks exponentially.\n- The password and user/password authenticators compare secrets with plain string equality, and the latter short-circuits on unknown users, revealing whether a user exists.\n- The HTTP authenticator reads the backend response without a size limit.\n- The masquerade HTTP/HTTPS servers have no read or idle timeouts, and the HTTPS redirect is built from the unvalidated Host header.\n- The masquerade file server follows symlinks, so a link inside the served directory exposes files outside it.\n- The local SOCKS5 UDP relay treats the first datagram from any source as the client, so a third party can claim the association.\n- The HTTP proxy lets the Host header override the request-URI authority.\n- The traffic stats endpoint is unauthenticated when the secret is empty, exposing connection destinations.\n- Destination addresses are written at warning level, and the server returns raw dial errors that contain the host name and the resolver address.\n- TLS verification can be disabled without a pin or CA, and the key exchange does not prefer a post-quantum group.\n\n## Solution\n\n- Normalize the host before ACL matching and replace the recursive wildcard matcher with a linear one.\n- Use constant-time secret comparison in both authenticators and drop the early exit that reveals user existence.\n- Bound the size of the auth backend response.\n- Add header, read and idle timeouts to the masquerade servers, and validate the redirect host.\n- Resolve the masquerade root once and reject any path that escapes it through symlinks.\n- Tie the UDP association to the source address of the TCP control connection.\n- Prefer the request-URI authority over the Host header.\n- Require a secret for non-loopback traffic stats listeners, allow an empty secret only for loopback callers, and compare it in constant time.\n- Keep destinations at debug level and return a generic message instead of the raw dial error.\n- Refuse to disable TLS verification unless a pin or CA is configured (or an explicit environment opt-in is set), and prefer X25519MLKEM768.\n- Pad authentication and TCP handshake payloads to fixed sizes so their length does not depend on the secret or host name length.\n\nVerified against a local server/client pair, including an on-path relay capturing the wire traffic.\n"
     }
    ],
    "comments": [

@@ -1,6 +1,6 @@
 {
- "generated_at": "2026-11-29T17:50:30Z",
- "since": "2026-11-27T17:50:30Z",
+ "generated_at": "2026-11-30T00:13:39Z",
+ "since": "2026-11-28T00:13:39Z",
  "repos": {
   "net4people/bbs": {
    "issues": [
@@ -52,23 +52,45 @@
      "user": "marek22k",
      "url": "https://github.com/yggdrasil-network/yggdrasil-go/issues/1418",
      "body": "```\npanic: failed to apply configuration option core.Peer: unable to parse peering URI: parse \"tcp://[fe80::abcd%eth0]:1337?key=[REDACTED]\": invalid URL escape \"%et\"\n```\n"
-    },
-    {
-     "number": 1417,
-     "title": "QUIC connection is not closed when a QUIC link is closed",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-11-27T21:44:58Z",
-     "updated_at": "2026-11-27T21:44:58Z",
-     "user": "ripglo",
-     "url": "https://github.com/yggdrasil-network/yggdrasil-go/issues/1417",
-     "body": "`linkQUICStream` embeds both `*quic.Conn` and `*quic.Stream`, so `Close()` resolves to `quic.Stream.Close()`, which only closes the send side of the stream. The connection itself stays open, and with `KeepAlivePeriod` set it never reaches `MaxIdleTimeout`. Each time a QUIC peer is disconnected and dialled again, the old connection and its UDP socket stay open and keep sending keepalives.\n\nAlso in `linkQUIC.dial`, if `OpenStreamSync` fails, `qc` is not closed.\n\nTo reproduce: start a node listening on `quic://127.0.0.1:<port>`, then on a second node call `AddPeer` / `RemovePeer` for it a few times. The number of UDP sockets held by the second node grows by one each time.\n\nFix:\n\n```diff\n--- a/src/core/link_quic.go\n+++ b/src/core/link_quic.go\n@@ -24,6 +24,10 @@ type linkQUICStream struct {\n        *quic.Stream\n }\n\n+func (s *linkQUICStream) Close() error {\n+       return s.Conn.CloseWithError(1, \"link closed\")\n+}\n+\n type linkQUICListener struct {\n        *quic.Listener\n        ch <-chan *linkQUICStream\n@@ -68,6 +72,7 @@ func (l *linkQUIC) dial(ctx context.Context, url *url.URL, info linkInfo, option\n                }\n                qs, err := qc.OpenStreamSync(ctx)\n                if err != nil {\n+                       _ = qc.CloseWithError(1, \"stream error\")\n                        return nil, err\n                }\n                return &linkQUICStream{\n```"
     }
    ],
    "comments": []
   },
   "PurpleI2P/i2pd": {
    "issues": [
+    {
+     "number": 2656,
+     "title": "escape user strings in web console to prevent XSS",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-11-29T21:28:30Z",
+     "updated_at": "2026-11-29T22:34:57Z",
+     "user": "pobregat0",
+     "url": "https://github.com/PurpleI2P/i2pd/pull/2656",
+     "body": "Fix for #2654\n\nThe web console rendered SAM/I2CP local destination nicknames and the SAM session id into the page without HTML-escaping, so a client that sets a nickname like `<script>...</script>` could inject stored script into the SAM sessions and I2CP destinations lists. Added an `HtmlEscape` helper and applied it to those user-controlled strings.\n\nTransport names are hardcoded and tunnel names come from config, so those are left as-is; a Content-Security-Policy header could be added separately as defence in depth if wanted.\n"
+    },
+    {
+     "number": 2138,
+     "title": "I2PControl tokens are insecure and not validated",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2024-12-16T23:07:03Z",
+     "updated_at": "2026-11-29T21:30:34Z",
+     "user": "eliaseinarsson",
+     "url": "https://github.com/PurpleI2P/i2pd/issues/2138",
+     "body": "While writing some code that communicates with the I2PControl JSON-RPC API I noticed that the `Token` returned by the Authenticate API was just a Unix timestamp (generated [here.](https://github.com/PurpleI2P/i2pd/blob/833e0a936eb8cba2937a4421d554aecb555f5a02/daemon/I2PControl.cpp#L308)) This is obviously completely insufficient for an authentication token, as it is trivial to guess. A simple fix for this would be to just replace that with a call to a cryptographically secure RNG.\r\n\r\nMuch more seriously however, I also noticed that the token is **not checked or validated anywhere!** You can set arbitrary configuration parameters without knowing the password or having to guess the token!"
+    },
+    {
+     "number": 2283,
+     "title": "HTTPServer.cpp bugs",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-01-03T20:09:58Z",
+     "updated_at": "2026-11-29T21:13:20Z",
+     "user": "s-b-repo",
+     "url": "https://github.com/PurpleI2P/i2pd/issues/2283",
+     "body": "Critical Bugs\n\n    1.Buffer Overflow (Line 1141)\n\nm_Buffer[bytes_transferred] = '\\0';\n\nIf bytes_transferred == HTTP_CONNECTION_BUFFER_SIZE, this writes out of bounds. Need to ensure buffer has room for null terminator.\n\n\n2. Thread-Unsafe localtime (Line 98)\n\nstruct tm *tm = localtime(&t);\n\nlocaltime returns a pointer to a static buffer - not thread-safe. Use localtime_r (POSIX) or localtime_s (Windows).\n\n\n3.Unchecked Iterator Dereference (Lines 185-186)\n\nauto it = i2p::i18n::languages.find(currLang);\nstd::string langCode = it->second.ShortCode;  // UB if not found\n\nNo check if it == end() before dereferencing\n\n\nException Safety Issues\n\n1. Unhandled std::stoi/std::stoul Exceptions\n\n\n    Line 657: std::stoi(id)\n\n    Line 1322: std::stoi(token)\n\n    Line 1371: std::stoul(params[\"streamID\"], nullptr)\n\n    Line 1430: std::stoul(params[\"limit\"], nullptr)\n\nAll can throw std::invalid_argument or std::out_of_range if input is malformed.\n\n\nHTTP Parsing Issue\n\n1.Partial Request Loss (Lines 1127-1144)\n\nm_Socket->async_read_some(boost::asio::buffer(m_Buffer, ...));\n\nIf request.parse() returns 0 (need more data), the next async_read_some overwrites m_Buffer, losing the partial request.\n\nMinor Issues\n\n1.Invalid HTML (Line 632)\n\ns << \"<td \\\\>\";  // Invalid - should be <td></td>\n\n\n2.Silent Failure (Line 1431)\n\nif (limit > 0 && limit <= TRANSIT_TUNNELS_LIMIT)\n\nSetting limit=0 is silently ignored without error feedback.\n\n\n3.Missing Content-Length Header - SendReply doesn't set Content-Length, which could cause issues with HTTP/1.1 keep-alive connections.\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+    },
     {
      "number": 1941,
      "title": "Bounds checking for LeaseSet2",
@@ -81,7 +103,26 @@
      "body": "This replaces pull request #1939.\r\n"
     }
    ],
-   "comments": []
+   "comments": [
+    {
+     "id": 7262930743,
+     "issue": 2138,
+     "issue_title": "I2PControl tokens are insecure and not validated",
+     "created_at": "2026-11-29T21:30:34Z",
+     "user": "pobregat0",
+     "url": "https://github.com/PurpleI2P/i2pd/issues/2138#issuecomment-7262930743",
+     "body": "This looks fixed on current head (`openssl`). Both parts are addressed in `daemon/I2PControl.cpp`:\n\n- **Token generation** (`AuthenticateHandler`): the token is now 32 bytes from `RAND_bytes` (OpenSSL CSPRNG), base64-encoded, with a lifetime - not a Unix timestamp.\n- **Token validation** (request dispatch): every method except `Authenticate` is rejected with `\"Invalid or missing token\"` unless `IsValidToken()` passes, which drops expired tokens and compares with `CRYPTO_memcmp` (constant time). The password in `Authenticate` is likewise compared with `CRYPTO_memcmp` after a length check.\n\nSo both the \"arbitrary config without a token\" issue and the guessable-token issue are resolved. Looks safe to close.\n"
+    },
+    {
+     "id": 7262702485,
+     "issue": 2283,
+     "issue_title": "HTTPServer.cpp bugs",
+     "created_at": "2026-11-29T21:13:20Z",
+     "user": "pobregat0",
+     "url": "https://github.com/PurpleI2P/i2pd/issues/2283#issuecomment-7262702485",
+     "body": "Triaged against current head (`openssl`, 1aee4bb3). Most of these are already addressed:\n\n1. **Buffer overflow (null write).** `m_Buffer` is declared `char[HTTP_CONNECTION_BUFFER_SIZE + 1]` (HTTPServer.h) and `async_read_some` is bounded to `HTTP_CONNECTION_BUFFER_SIZE`, so `bytes_transferred <= 8192` and the `'\\0'` write lands at index <= 8192, in range. `HandleReceive` guards both branches. No out-of-bounds write.\n\n2. **Thread-unsafe localtime.** Already `localtime_r` / `localtime_s` at HTTPServer.cpp:106-108.\n\n3. **Unchecked iterator dereference.** `languages.find(currLang)` falls back to `find(\"english\")`, and `\"english\"` is a static entry in the map (i18n/I18N_langs.h), so the subsequent dereference can't hit `end()`. (A belt-and-suspenders `end()` check wouldn't hurt, but it isn't reachable UB, and `currLang` comes from config, not the request.)\n\n4. **Unhandled stoi/stoul.** All four sites (`FindSessionByID`, token, `streamID`, `limit`) are wrapped in `try { } catch (std::exception&)` at current head, with the malformed value rejected afterwards.\n\n5. **Partial request loss.** This one is real: if a request is split across reads so `HTTPReq::parse` returns 0 (\"need more data\"), the next `async_read_some` reads into `m_Buffer` from offset 0 and the partial first segment is lost. In practice the console listens on localhost and requests arrive in a single segment, so it doesn't bite, and there's no crash or memory corruption - just a dropped partial request.\n\nSo 1-4 look resolved on current head; 5 is a latent robustness limitation rather than a memory/security bug.\n"
+    }
+   ]
   },
   "markqvist/Reticulum": {
    "issues": [],
@@ -89,6 +130,61 @@
   },
   "XTLS/Xray-core": {
    "issues": [
+    {
+     "number": 7527,
+     "title": "WebSocket: Synchronize early-data connection lifecycle",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-11-29T22:11:12Z",
+     "updated_at": "2026-11-29T22:11:12Z",
+     "user": "HamedSanaei",
+     "url": "https://github.com/XTLS/Xray-core/pull/7527",
+     "body": "Closes #7524.\n\n## Changes\n\n- Synchronize the deferred WebSocket connection so one first write owns the handshake, all readers can observe the result, and `Close` cancels pending work and disposes of late connections.\n- Store and enforce deadlines before the handshake and apply them to the connection before publishing it. A write deadline that interrupts a frame closes the WebSocket because the peer may have received a partial frame.\n- Preserve early data in the upgrade request and use a normal WebSocket frame when the first write exceeds the configured limit.\n\n## Verification\n\n- `go test -race -count=20 -timeout=90s ./transport/internet/websocket -run '^(TestDelayDialConn|TestWebSocketWriteDeadline)'` passed. The tests use in-memory connections and local loopback upgrades.\n- The WebSocket and SplitHTTP package suites passed without the race detector. The browser dialer compiled, and `go vet` and `gofumpt` passed.\n- The broader race run reported an existing race in TLS certificate handling on Windows. The same WebSocket and SplitHTTP TLS race reports also occurred on upstream main at `ded8443`.\n\n## AI involvement\n\nThis is an agent-led change developed with OpenAI Codex (GPT-6). The human contributor will respond to maintainer feedback.\n\n<details>\n<summary>Complete Codex conversation for this change</summary>\n\nUser\n\n[https://github.com/XTLS/Xray-core/issues/7524](https://github.com/XTLS/Xray-core/issues/7524)\nرو هم حل کن\n\n---\n\nCodex\n\nایشوی ۷۵۲۴ را بررسی می‌کنم و روی شاخه‌ای جدا از PR قبلی پیش می‌برم.\n\n---\n\nCodex\n\nشاخهٔ جدا آماده است. در مسیر early data، وضعیت اتصال را همگام می‌کنم تا اولین `Write` فقط یک handshake آغاز کند و `Close` و deadlineها هنگام انتظار هم اثر داشته باشند.\n\n---\n\nCodex\n\nبرای PR جداگانهٔ ایشوی ۷۵۲۴، با انتشار متن قابل‌مشاهدهٔ گفت‌وگوی همین اصلاح در PR عمومی و پیگیری بازخورد نگه‌دارندگان موافقید؟\n- بله، گفتگو را در PR منتشر کن\n- ابتدا خودم تغییر و تست‌ها را بازبینی می‌کنم\n\n---\n\nUser\n\nبله، گفتگو را در PR منتشر کن\n\n---\n\nCodex\n\nتست‌های هدفمند race تا اینجا پاس شده‌اند. اجرای گسترده‌تر در تست TLS یک race گزارش کرد. همان تست را روی `upstream/main` هم اجرا می‌کنم تا مشخص شود با این تغییر ایجاد شده یا از قبل وجود داشته است.\n\n---\n\nCodex\n\nتست‌ها ارسال یک‌بارهٔ early data و لغو handshake روی اتصال loopback را تأیید کردند. تست‌های هدفمند ۲۰ بار با race detector پاس شدند و race مربوط به TLS روی `upstream/main` هم تکرار شد. شاخه را برای PR ارسال می‌کنم.\n\n</details>\n\r\n"
+    },
+    {
+     "number": 7526,
+     "title": "WireGuard: Close inbound device after failed startup",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-11-29T21:57:09Z",
+     "updated_at": "2026-11-29T21:58:15Z",
+     "user": "HamedSanaei",
+     "url": "https://github.com/XTLS/Xray-core/pull/7526",
+     "body": "Closes #7525.\n\n## Changes\n\n- Close the WireGuard device when `IpcSet` or `Up` fails and return the original startup error.\n- Clear the closed TUN reference so a later `Close` is safe. A new server instance is required for another startup attempt.\n- Keep the device on successful startup. The regression tests check `Device.Wait()` and verify that shutdown closes the TUN exactly once after startup failure.\n\n## Verification\n\n- `go test -race ./proxy/wireguard` passed.\n- `go test -race ./proxy/wireguard -run '^TestServerStart' -count=20` passed.\n- `go vet ./proxy/wireguard` and `gofumpt` passed for the changed files.\n- The initial `go test ./...` reported missing geodata fixtures. After adding the same checksum-verified files used by CI, `go test ./app/dns ./app/router ./common/geodata` passed.\n\n## AI involvement\n\nThis is an agent-led change developed with OpenAI Codex (GPT-6). The human contributor will respond to maintainer feedback.\n\n<details>\n<summary>Complete Codex conversation</summary>\n\nUser\n\n[https://github.com/XTLS/Xray-core/issues/7525](https://github.com/XTLS/Xray-core/issues/7525)\nاین ایشو رو حل کن و یک pr براش بزن\n\n---\n\nCodex\n\nمتن ایشو و وضعیت مخزن را بررسی می‌کنم، بعد اصلاح را با تست اعتبارسنجی می‌کنم و برایش PR می‌زنم.\n\n---\n\nCodex\n\nتست‌های فعلی بستهٔ WireGuard روی نسخهٔ پایه پاس شدند. در اصلاح، خطای اصلی `Start` را حفظ می‌کنم و مطمئن می‌شوم هر دو مسیر خطا دستگاه را می‌بندند.\n\n---\n\nCodex\n\nشیوهٔ ارسال PR به Xray-core را مشخص کنید. طبق CONTRIBUTING.md، برای PR عامل‌محور باید متن کامل گفت‌وگوی قابل‌مشاهده در خود PR عمومی منتشر شود. در هر دو حالت، پاسخ‌گویی به بازخورد نگه‌دارندگان با شماست.\n- ابتدا خودم diff و نتیجهٔ تست‌ها را بازبینی و تأیید می‌کنم\n- با انتشار عمومی متن گفت‌وگو و پیگیری بازخورد PR موافقم\n\n---\n\nCodex\n\nتست هر دو مسیر خطا و چرخهٔ موفق `Start` و `Close` در ۲۰ اجرا پاس شد. تست بستهٔ WireGuard با race detector هم پاس شد و تست کل مخزن هنوز در حال اجراست. نتیجهٔ شروع ناموفق این است که برای تلاش بعدی باید یک Server تازه ساخته شود.\n\n---\n\nUser\n\nبا انتشار عمومی متن گفت‌وگو و پیگیری بازخورد PR موافقم\n\n---\n\nCodex\n\nتأیید انتشار گفتگو را گرفتم. متن PR را با نتایج تست‌ها و سابقهٔ گفتگو آماده می‌کنم.\n\n---\n\nCodex\n\nاجرای اول تست کل مخزن به نبود `geoip.dat` و `geosite.dat` خورد. فایل‌های تأییدشدهٔ CI را می‌گیرم و تست‌ها را دوباره اجرا می‌کنم.\n\n---\n\nCodex\n\n[PR شمارهٔ ۷۵۲۶](https://github.com/XTLS/Xray-core/pull/7526) باز شد و GitHub پیوند آن به ایشوی ۷۵۲۵ را تأیید کرد. بازاجرای تست‌های وابسته به فایل‌های GeoData هنوز در جریان است.\n\n</details>\n\r\n"
+    },
+    {
+     "number": 7208,
+     "title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-10-20T14:40:01Z",
+     "updated_at": "2026-11-29T21:51:14Z",
+     "user": "4erdenko",
+     "url": "https://github.com/XTLS/Xray-core/issues/7208",
+     "body": "### Integrity requirements\n\n- [X] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [X] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [X] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [X] I searched issues and did not find any similar issues.\n- [X] The problem can be successfully reproduced in the latest Release\n\n### Description\n\n> 简述：在 v26.10.17（与 main 相同）中，如果 XDRIVE 客户端在下载中途消失（进程被杀或断网），服务端无法察觉：它会继续从目标读取，并把剩余的整个响应写入存储（复现中 20 秒内写入约 235 MiB、607 个对象）。这些对象要等服务端的 mux 子连接自行结束后才会被清理（约 2.7–13 分钟），期间该会话仍被持续 LIST 轮询。原因是 XDRIVE 既没有对端存活检测，也没有背压。\n\nVersion: v26.10.17 (`92ccc93`, the newest release and the same commit as current `main`), `network: \"xdrive\"`, `service: \"local\"`. XDRIVE is only in the pre-releases since v26.9.30; it is not in v26.3.27. The session logic involved does not depend on the backend, so remote backends behave the same way.\n\nWhen an XDRIVE client disappears in the middle of a download (process killed, network lost, which is common for mobile clients), the server does not notice:\n\n1. It keeps reading from the target and writes the whole remaining response into the storage. In the repro the client had received 22 MiB of a 256 MiB body; within 20 s after the client was killed the server wrote 246,869,084 bytes in 607 objects.\n2. These objects stay until the server-side mux sub-connection ends on its own: about 2.7 min when the target closes the connection after the body, about 13 min with a keep-alive target. Meanwhile the dead session is still polled (about 2 LIST per second).\n3. The server logs nothing after the client is gone, even at `debug`.\n\nWith a remote backend every abandoned download can upload hundreds of MiB into the storage account, consume API quota and leave the objects there for minutes.\n\nIf only the application connection is closed while the client stays alive (curl killed), the server stops writing within about 5 s and the folder is cleaned up, so the problem is specific to the peer disappearing.\n\n| 256 MiB body at 16 MiB/s, `sessionTtlSeconds: 30` | storage at +30 s | +90 s | +180 s | server kept writing |\n|---|---|---|---|---|\n| download completes (control) | 0 B | 0 B | 0 B | no |\n| client `kill -9` after ~2 s | 246,869,084 B / 607 objects | same | same | yes, the whole remaining body |\n| client `SIGTERM` after ~2 s | 246,394,446 B / 515 objects | same | same | yes |\n| curl killed, client alive | 0 B (one `.end`) | 0 B | 0 B | no, stopped within ~5 s |\n| client `kill -9`, keep-alive target, watched 900 s | 246,453,796 B | same | same | yes; empty only at ~750–780 s |\n| client `kill -9`, target sends `Connection: close` | 246,485,923 B | same | 0 B | yes; empty at ~165 s |\n\n**Cause**\n\n- `Listener.claim` marks the session active (`transport/internet/xdrive/xdrive.go:225`); the mark is removed only in the connection's `onClose` (`xdrive.go:234`). `collect()` skips active sessions (`xdrive.go:267-269`), so the folder of a dead session is not collected while the server-side connection is open.\n- That connection is closed only when the inbound handler returns (`app/proxyman/inbound/worker.go:123-127`), i.e. after the server-side mux session ends. XDRIVE has no peer liveness signal: no heartbeat, no idle timeout. `Conn.receive` blocks on the reader channel (`conn.go:53-61`), `walReader.poll` returns quietly on an empty listing (`wal.go:295-297`), `holeTimeout` fires only when later segments exist (`wal.go:312-321`), EOF comes only from a `.end` object (`wal.go:365`).\n- No backpressure: `walWriter.Write` appends to the buffer and `flushLocked` starts `go w.upload` (`wal.go:73-91`, `wal.go:127-156`); the semaphore in `upload` limits concurrent `Put`s, not unconsumed data (`wal.go:161-166`). Segments are deleted only by the peer's reader, so nothing limits what"
+    },
+    {
+     "number": 7525,
+     "title": "[Bug]: WireGuard inbound Start leaves device workers and pools unclosed on IpcSet or Up failure",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-11-29T21:40:18Z",
+     "updated_at": "2026-11-29T21:40:18Z",
+     "user": "HamedSanaei",
+     "url": "https://github.com/XTLS/Xray-core/issues/7525",
+     "body": "## Description\n\nWireGuard inbound Server.Start creates a WireGuard Device before configuring or bringing it up. If either IpcSet or Up returns an error, Start returns without closing the newly created device and before assigning it to s.dev. The device has already allocated pools and started background workers. The Server.Close path cannot close that untracked device, because s.dev is still nil. This is a resource ownership/cleanup defect on startup failure, not a claim that normal WireGuard outbound traffic leaks memory.\n\n## Source-confirmed ownership gap\n\nInspected upstream main [ded8443](https://github.com/XTLS/Xray-core/commit/ded8443fee25bcaf5ae30f49d661199aef625cb8).\n\n- [proxy/wireguard/server.go:234-245](https://github.com/XTLS/Xray-core/blob/ded8443fee25bcaf5ae30f49d661199aef625cb8/proxy/wireguard/server.go#L234-L245): Close closes s.dev if present, otherwise the TUN, but cannot close an untracked local dev.\n- [server.go:295-321](https://github.com/XTLS/Xray-core/blob/ded8443fee25bcaf5ae30f49d661199aef625cb8/proxy/wireguard/server.go#L295-L321):\n\n```go\ndev := device.NewDevice(s.tun, bind, logger)\n// construct configuration\nerr := dev.IpcSet(cfg.String())\nif err != nil {\n    return err\n}\nerr = dev.Up()\nif err != nil {\n    return err\n}\ns.dev = dev\nreturn nil\n```\n\nThe pinned wireguard-go dependency is v0.0.0-20250521234502-f333402bd9cb. Its implementation [device/device.go:284-325](https://github.com/WireGuard/wireguard-go/blob/f333402bd9cb/device/device.go#L284-L325) initializes memory pools, handshake/encryption/decryption queues, and starts 3 * runtime.NumCPU() worker goroutines plus the TUN read and event routines **during NewDevice**, before IpcSet or Up. Its [Close:370-400](https://github.com/WireGuard/wireguard-go/blob/f333402bd9cb/device/device.go#L370-L400) closes the TUN, brings down bind state, removes peers, releases queue references, waits for shutdown and closes the device's completion channel.\n\nClosing only the TUN is not equivalent to this device cleanup. The early return bypasses the ownership transfer and Device.Close, leaving device workers and their referenced resources without the owning Server's cleanup path.\n\n```mermaid\nflowchart TD\n A[Server.Start] --> B[NewDevice: pools and worker goroutines]\n B --> C[IpcSet]\n C -- Error --> F[Return; s.dev remains nil]\n C -- OK --> D[Up]\n D -- Error --> F\n D -- OK --> E[Assign s.dev]\n F --> G[Server.Close cannot access local dev]\n G --> H[Unreleased device resources]\n```\n\n## Suggested reproduction / regression test\n\nUse a disposable test instance, not a live proxy:\n\n1. Create a WireGuard inbound with a valid synthetic key and loopback endpoint using the existing server test harness.\n2. Hold the requested UDP port with another local socket so bind Open/Up fails, or use a deterministic injected failing bind/device factory. Also exercise a configuration error causing IpcSet to fail in a separate test.\n3. Verify Start returns the expected error. Verify the created Device's Wait channel closes and its workers/queues terminate, rather than only checking that s.dev remains nil.\n4. Repeat failed startup/teardown with newly created TUN devices, measure goroutine stacks and FDs, and check they return to baseline after cleanup. Test subsequent successful creation, repeated Close, and failure/retry on both supported TUN modes where practical.\n\nThe failure path and resource ownership gap are verified by inspecting both the current Xray source and exact dependency source. A complete Xray integration test has not yet been executed; local offline compilation was blocked by uncached dependencies. No measured goroutine growth from this specific failure path is claimed.\n\n## Expected behavior / proposed fix\n\nTransfer device ownership only on success, but ensure **all unsuccessful paths** close the locally created device (e.g. a deferred cleanup guarded by successful ownership transfer). Device.Close itself closes the TUN, so explicitly reset/recreate the Server's TUN ownership state"
+    },
+    {
+     "number": 7524,
+     "title": "[Bug]: WebSocket early-data delayDialConn races with Close and panics on pre-dial deadlines",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-11-29T21:39:22Z",
+     "updated_at": "2026-11-29T21:39:22Z",
+     "user": "HamedSanaei",
+     "url": "https://github.com/XTLS/Xray-core/issues/7524",
+     "body": "## Description\n\nWebSocket client early-data connections returned by Dial when Ed > 0 wrap a nil net.Conn until the first Write performs the handshake. The wrapper still violates the net.Conn lifecycle contract in two related ways: concurrent Read and Close access the same ordinary bool without synchronization, and deadline calls before the first Write are promoted to the nil embedded net.Conn and panic.\n\nThese are source-confirmed defects in the deferred connection wrapper, not a claim of a reproduced production memory leak.\n\n## Versions and source\n\nInspected [main ded8443](https://github.com/XTLS/Xray-core/commit/ded8443fee25bcaf5ae30f49d661199aef625cb8) and the installed production version Xray 26.10.21, [1b1647c](https://github.com/XTLS/Xray-core/commit/1b1647cd9ddf). The relevant deferred-connection fields and methods match in both versions.\n\n- [dialer.go:21-39](https://github.com/XTLS/Xray-core/blob/ded8443fee25bcaf5ae30f49d661199aef625cb8/transport/internet/websocket/dialer.go#L21-L39): returns delayDialConn as net.Conn without dialing when Ed > 0.\n- [dialer.go:160-232](https://github.com/XTLS/Xray-core/blob/ded8443fee25bcaf5ae30f49d661199aef625cb8/transport/internet/websocket/dialer.go#L160-L232): embedded net.Conn, plain closed bool, deferred handshake, Read/Close and no explicit deadline methods.\n- #6544 fixed nil promoted address methods, not deadline methods. Closed, unmerged audit PR #7422 already identified the closed flag race; this narrower issue includes a reduced reproducer and the separate deadline panic. No dedicated issue or merged fix found in searches.\n\n```mermaid\nflowchart TD\n A[Dial with WebSocket early data] --> B[Deferred wrapper; embedded Conn nil]\n B --> C[Read]\n B --> D[Close]\n C --> E[Read closed bool]\n D --> F[Write closed bool]\n E --> G[Unsynchronized state]\n F --> G\n B --> H[SetDeadline before first Write]\n H --> I[Promoted method on nil interface]\n I --> J[Panic]\n```\n\n## Minimal reproducible test\n\nExecuted on Windows with Go 1.27.0 and race detector. Full package test was attempted on a temporary copy of the installed revision, but offline module resolution failed for several uncached dependencies. The following standalone reduced reproducer copies the relevant fields and Read/Close logic unchanged; unused dial configuration fields are omitted. It requires only the Go standard library and no real network, credentials or production configuration. It is **not** a successful full-package integration test.\n\nSave as audit_test.go in a temporary module, then run go test -race -count=1 -timeout=15s -v .\n\n```go\npackage audit\n\nimport (\n \"context\"\n \"sync\"\n \"testing\"\n \"time\"\n \"io\"\n \"net\"\n)\n\ntype delayDialConn struct {\n net.Conn\n closed bool\n dialed chan bool\n cancel context.CancelFunc\n ctx context.Context\n}\n\nfunc (d *delayDialConn) Read(b []byte) (int, error) {\n if d.closed { return 0, io.ErrClosedPipe }\n if d.Conn == nil {\n  select {\n  case <-d.ctx.Done(): return 0, io.ErrUnexpectedEOF\n  case <-d.dialed:\n  }\n }\n return d.Conn.Read(b)\n}\nfunc (d *delayDialConn) Close() error {\n d.closed = true\n d.cancel()\n if d.Conn == nil { return nil }\n return d.Conn.Close()\n}\n\nfunc TestConcurrentReadClose(t *testing.T) {\n for i := 0; i < 100; i++ {\n  ctx,cancel := context.WithCancel(context.Background())\n  d := &delayDialConn{ctx:ctx,cancel:cancel,dialed:make(chan bool,1)}\n  var wg sync.WaitGroup\n  wg.Add(2)\n  go func(){defer wg.Done();_,_=d.Read(make([]byte,1))}()\n  go func(){defer wg.Done();_=d.Close()}()\n  wg.Wait()\n }\n}\n\nfunc TestDeadlineBeforeWrite(t *testing.T) {\n ctx,cancel := context.WithCancel(context.Background())\n defer cancel()\n d := &delayDialConn{ctx:ctx,cancel:cancel,dialed:make(chan bool,1)}\n defer func(){\n  if r:=recover();r!=nil{t.Fatalf(\"SetDeadline before first Write panicked: %v\",r)}\n }()\n _=d.SetDeadline(time.Now().Add(time.Second))\n}\n```\n\nObserved output (local filesystem paths omitted):\n\n```text\n=== RUN   TestConcurrentReadClose\nWARNING: DATA RACE\nWrite ... (*delayDialConn).Close()\nPrevious read"
+    },
     {
      "number": 7523,
      "title": "tlsSettings.enableSessionResumption has no effect on the client: copyConfig drops the session cache for uTLS",
@@ -99,17 +195,6 @@
      "user": "Misery7100",
      "url": "https://github.com/XTLS/Xray-core/issues/7523",
      "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\n`tlsSettings.enableSessionResumption: true` has no effect on the client side: every TLS handshake is a full one, and no ClientHello ever carries a `pre_shared_key` extension.\n\nThe client always dials TLS through uTLS. `GetFingerprint(\"\")` returns `HelloChrome_Auto`, so an empty `fingerprint` means Chrome too. On that path, `transport/internet/tls/tls.go` `copyConfig()` builds the `utls.Config` from a fixed list of fields: `Rand`, `RootCAs`, `ServerName`, `InsecureSkipVerify`, `VerifyPeerCertificate`, `KeyLogWriter`, `EncryptedClientHelloConfigList` and `NextProtos`. `ClientSessionCache` and `SessionTicketsDisabled`, which `GetTLSConfig()` sets from `EnableSessionResumption`, are not among them, so uTLS never has a session to offer.\n\nPassing a cache alone may not be enough either: as far as I can tell, `HelloChrome_Auto`'s spec has no `pre_shared_key` extension. With the change below, the client resumed and its resumed ClientHello looked like Chromium's own resumed ones (JA4 `t13d1518h2`, against `t13d1516h2` for a full handshake):\n\n```diff\n+var utlsSessionCache = utls.NewLRUClientSessionCache(128)\n+\n func copyConfig(c *tls.Config) *utls.Config {\n \tconfig := &utls.Config{\n \t\t...\n \t\tNextProtos:                     c.NextProtos,\n \t}\n+\tif !c.SessionTicketsDisabled && c.ClientSessionCache != nil {\n+\t\tconfig.ClientSessionCache = utlsSessionCache\n+\t\tconfig.AlwaysIncludePSK = true\n+\t\tconfig.OmitEmptyPsk = true\n+\t}\n```\n\nMeasured against a server that issues TLS 1.3 session tickets, with XHTTP connections turning over so later ones can resume:\n\n| client | handshakes resumed |\n| --- | --- |\n| v26.11.9, `fingerprint: chrome`, `enableSessionResumption: true` | 0 of 48 |\n| the same with the change above | 45 of 49 |\n\nThe relevant code is the same on main (ded8443).\n\n### Reproduction Method\n\n1. Run the server and client below. The server issues session tickets because its own `enableSessionResumption` is true.\n2. Make a few requests through the client's SOCKS port, e.g. `for i in 1 2 3 4 5; do curl -s -o /dev/null -x socks5h://127.0.0.1:1080 https://example.com; done`. `cMaxReuseTimes: 1` makes each request open a new TLS connection to the server.\n3. Watch the handshakes: `tshark -i any -f 'tcp port 443' -Y 'tls.handshake.type == 1' -T fields -e tls.handshake.extensions_psk_identity.identity`. The field stays empty for every ClientHello, and every handshake carries the server's certificate.\n\nExpected: after the first connection, ClientHellos carry a `pre_shared_key` extension and the server accepts it.\n\n### Client config\n\n```json\n{\n  \"log\": {\"loglevel\": \"warning\"},\n  \"inbounds\": [{\"listen\": \"127.0.0.1\", \"port\": 1080, \"protocol\": \"socks\", \"settings\": {\"udp\": true}}],\n  \"outbounds\": [{\n    \"protocol\": \"vless\",\n    \"settings\": {\"address\": \"example.org\", \"port\": 443, \"id\": \"5783a3e7-e373-51cd-8642-c83782b807c5\", \"encryption\": \"none\"},\n    \"streamSettings\": {\n      \"network\": \"xhttp\",\n      \"security\": \"tls\",\n      \"tlsSettings\": {\"serverName\": \"example.org\", \"fingerprint\": \"chrome\", \"enableSessionResumption\": true},\n      \"xhttpSettings\": {\"path\": \"/xhttp\", \"mode\": \"auto\", \"extra\": {\"xmux\": {\"cMaxReuseTimes\": 1}}}\n    }\n  }]\n}\n```\n\n### Server config\n\n```json\n{\n  \"log\": {\"loglevel\": \"warning\"},\n  \"inbounds\": [{\n    \"port\": 443,\n    \"protocol\": \"vless\",\n    \"settings\": {\"clients\": [{\"id\": \"5783a3e7-e373-51cd-8642-c83782b807c5\"}], \"decryption\": \"none\"},\n    \"streamSettings\":"
-    },
-    {
-     "number": 7208,
-     "title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-10-20T14:40:01Z",
-     "updated_at": "2026-11-29T11:52:49Z",
-     "user": "4erdenko",
-     "url": "https://github.com/XTLS/Xray-core/issues/7208",
-     "body": "### Integrity requirements\n\n- [X] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [X] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [X] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [X] I searched issues and did not find any similar issues.\n- [X] The problem can be successfully reproduced in the latest Release\n\n### Description\n\n> 简述：在 v26.10.17（与 main 相同）中，如果 XDRIVE 客户端在下载中途消失（进程被杀或断网），服务端无法察觉：它会继续从目标读取，并把剩余的整个响应写入存储（复现中 20 秒内写入约 235 MiB、607 个对象）。这些对象要等服务端的 mux 子连接自行结束后才会被清理（约 2.7–13 分钟），期间该会话仍被持续 LIST 轮询。原因是 XDRIVE 既没有对端存活检测，也没有背压。\n\nVersion: v26.10.17 (`92ccc93`, the newest release and the same commit as current `main`), `network: \"xdrive\"`, `service: \"local\"`. XDRIVE is only in the pre-releases since v26.9.30; it is not in v26.3.27. The session logic involved does not depend on the backend, so remote backends behave the same way.\n\nWhen an XDRIVE client disappears in the middle of a download (process killed, network lost, which is common for mobile clients), the server does not notice:\n\n1. It keeps reading from the target and writes the whole remaining response into the storage. In the repro the client had received 22 MiB of a 256 MiB body; within 20 s after the client was killed the server wrote 246,869,084 bytes in 607 objects.\n2. These objects stay until the server-side mux sub-connection ends on its own: about 2.7 min when the target closes the connection after the body, about 13 min with a keep-alive target. Meanwhile the dead session is still polled (about 2 LIST per second).\n3. The server logs nothing after the client is gone, even at `debug`.\n\nWith a remote backend every abandoned download can upload hundreds of MiB into the storage account, consume API quota and leave the objects there for minutes.\n\nIf only the application connection is closed while the client stays alive (curl killed), the server stops writing within about 5 s and the folder is cleaned up, so the problem is specific to the peer disappearing.\n\n| 256 MiB body at 16 MiB/s, `sessionTtlSeconds: 30` | storage at +30 s | +90 s | +180 s | server kept writing |\n|---|---|---|---|---|\n| download completes (control) | 0 B | 0 B | 0 B | no |\n| client `kill -9` after ~2 s | 246,869,084 B / 607 objects | same | same | yes, the whole remaining body |\n| client `SIGTERM` after ~2 s | 246,394,446 B / 515 objects | same | same | yes |\n| curl killed, client alive | 0 B (one `.end`) | 0 B | 0 B | no, stopped within ~5 s |\n| client `kill -9`, keep-alive target, watched 900 s | 246,453,796 B | same | same | yes; empty only at ~750–780 s |\n| client `kill -9`, target sends `Connection: close` | 246,485,923 B | same | 0 B | yes; empty at ~165 s |\n\n**Cause**\n\n- `Listener.claim` marks the session active (`transport/internet/xdrive/xdrive.go:225`); the mark is removed only in the connection's `onClose` (`xdrive.go:234`). `collect()` skips active sessions (`xdrive.go:267-269`), so the folder of a dead session is not collected while the server-side connection is open.\n- That connection is closed only when the inbound handler returns (`app/proxyman/inbound/worker.go:123-127`), i.e. after the server-side mux session ends. XDRIVE has no peer liveness signal: no heartbeat, no idle timeout. `Conn.receive` blocks on the reader channel (`conn.go:53-61`), `walReader.poll` returns quietly on an empty listing (`wal.go:295-297`), `holeTimeout` fires only when later segments exist (`wal.go:312-321`), EOF comes only from a `.end` object (`wal.go:365`).\n- No backpressure: `walWriter.Write` appends to the buffer and `flushLocked` starts `go w.upload` (`wal.go:73-91`, `wal.go:127-156`); the semaphore in `upload` limits concurrent `Put`s, not unconsumed data (`wal.go:161-166`). Segments are deleted only by the peer's reader, so nothing limits what"
     },
     {
      "number": 7456,
@@ -275,75 +360,81 @@
      "user": "aloneangel45",
      "url": "https://github.com/XTLS/Xray-core/pull/7510",
      "body": "Fixes #7508.\n\n### Summary\nIn `proxy/vless/inbound/inbound.go`, `Handler.Process` ran `h.decryption.Handshake(connection, nil)` before looking up the level-0 policy and calling `connection.SetReadDeadline(time.Now().Add(sessionPolicy.Timeouts.Handshake))`.\n\nBecause `Handshake` blocks on `io.ReadFull`, a peer opening a connection to a VLESS inbound with `decryption` configured and sending fewer bytes than the handshake expects held the connection and goroutine open indefinitely, bypassing `policy.levels.0.handshake`.\n\n### Changes\n- `proxy/vless/inbound/inbound.go`: moved the level-0 policy lookup and `connection.SetReadDeadline(time.Now().Add(sessionPolicy.Timeouts.Handshake))` ahead of `h.decryption.Handshake`. `CommonConn` embeds `net.Conn`, so the later `connection.SetReadDeadline(time.Time{})` calls after header decoding / fallback continue to clear the deadline as before.\n- `proxy/vless/inbound/inbound_test.go`: added regression tests (`TestProcessSetsHandshakeDeadlineBeforeDecryptionHandshake` and `TestProcessHandshakeTimeoutWithoutDecryption`) verifying that a silent peer times out within the level-0 handshake timeout both with and without VLESS decryption configured.\n\n### Verification\n- `gofmt -l proxy/vless/inbound`\n- `go test -v ./proxy/vless/...`\n- `go vet ./proxy/vless/...`\n"
-    },
-    {
-     "number": 7499,
-     "title": "XDNS finalmask: A single unauthenticated UDP query to XDNS can exit the Xray process",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-11-27T02:57:39Z",
-     "updated_at": "2026-11-27T18:25:36Z",
-     "user": "sinnet3000",
-     "url": "https://github.com/XTLS/Xray-core/issues/7499",
-     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nAn unauthenticated malformed UDP query to an XDNS listener can cause the entire Xray process to exit before client authentication. I reproduced the crash with the official v26.11.9 binary (`676eaf6`, Go 1.27.3) on darwin/arm64 through a loopback listener and on linux/arm64 over the public internet.\n\nIn `transport/internet/finalmask/xdns/server.go`, the type-3 length check allows decoded payloads as short as 13 bytes, but fragment data starts at byte offset 15. A decoded fragment of 13 or 14 bytes therefore panics when the parser slices the data at line 211, before `FragManager.Feed` runs. The log below shows the 13-byte case. The panic went unrecovered in the XDNS receive goroutine, and Xray exited with status 2. The same length check is present in `main` at `4d0bfb4d`.\n\nA possible fix is to check the decoded length before reading the fragment header or slicing its data. The fragment branch needs at least 15 bytes for safe slicing, or 16 if the protocol requires a nonempty fragment. The existing minimum for non-fragment type-3 data should still apply. I have not tested a patch.\n\nThe length check was introduced in #6718 (`fc8f8a45`), first tagged in v26.9.30. #5657 addressed a different XDNS panic. I searched prior XDNS and slice-bounds reports and found no match for this case.\n\n### Reproduction Method\n\nI reproduced the panic on darwin/arm64 through the loopback UDP listener using the config below, then confirmed the same panic on linux/arm64 by sending one malformed query to the XDNS listener over the public internet. No Xray client or credentials were needed.\n\nFor a parser-level regression test, cover decoded type-3 fragments of 13 and 14 bytes in the `(*xdnsServer).read` path. Both should be rejected without a panic or any data delivered to the transport. Include a valid 13-byte non-fragment type-3 case and check that its data still reaches the transport.\n\n### Server config\n\n<details><pre><code>\n{\n  \"log\": {\n    \"loglevel\": \"debug\",\n    \"dnsLog\": true\n  },\n  \"inbounds\": [\n    {\n      \"listen\": \"127.0.0.1\",\n      \"port\": 10053,\n      \"protocol\": \"vless\",\n      \"settings\": {\n        \"clients\": [\n          {\n            \"id\": \"<uuid>\"\n          }\n        ],\n        \"decryption\": \"none\"\n      },\n      \"streamSettings\": {\n        \"network\": \"kcp\",\n        \"finalmask\": {\n          \"udp\": [\n            {\n              \"type\": \"xdns\",\n              \"settings\": {\n                \"domains\": [\n                  {\n                    \"names\": [\n                      \"t.example.com\"\n                    ],\n                    \"types\": [\n                      16\n                    ]\n                  }\n                ]\n              }\n            }\n          ]\n        }\n      }\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"protocol\": \"freedom\",\n      \"tag\": \"direct\"\n    }\n  ]\n}\n</code></pre></details>\n\n### Client log\n\nNot applicable. No Xray client is involved.\n\n### Server log\n\nTimestamps are redacted.\n\n<details><pre><code>\nXray 26.11.9 (Xray, Penetrates Everything.) 676eaf6 (go1.27.3 darwin/arm64)\nA unified platform for anti-censorship.\n[timestamp] [Info] infra/conf/serial: Reading config: &{Name:xdns_short_fragment_server.json Format:json}\n[timestamp] [Info] infra/conf: t.example.com. 147\n[timestamp] [Debug] app/log: Logger started\n[timestamp] [Debug] app/proxyman/inbound: creating stream worker on 127.0.0.1:10053\n[timestamp] [Info] transport/internet/udp: listening "
-    },
-    {
-     "number": 7507,
-     "title": "XDNS finalmask: Validate fragmented upload length at server side",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-11-27T18:13:26Z",
-     "updated_at": "2026-11-27T18:25:35Z",
-     "user": "svlavr",
-     "url": "https://github.com/XTLS/Xray-core/pull/7507",
-     "body": "XDNS checks incoming data against the minimum length of an unfragmented message. Fragments have a longer header, so parsing a truncated fragment can panic.\n\nUse the same payload offset for the length check and for reading the data. Reject fragments with a truncated header or an empty payload before queuing the normal response.\n\nFixes #7499"
-    },
-    {
-     "number": 4231,
-     "title": "mux cool: Add maxReuseTimes",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2024-12-31T11:23:13Z",
-     "updated_at": "2026-11-27T18:15:09Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/4231",
-     "body": "字面意思\r\n现 mux cool 逻辑:\r\nMaxConcurrency 为一个连接里的最大活动子连接数\r\n还有一个神秘的 MaxConnections 参数 硬编码为128 实际上就是最大复用次数 我不知道为什么叫这个 这个PR将其重命名了\r\n我修改了一下 允许手动指定 maxReuseTimes 并把默认值变成了65535(mux.cool两位流ID允许的最大上限)\r\n\r\n这些限制仅存在于客户端 服务端没有限制 旧的可以正常工作"
-    },
-    {
-     "number": 7505,
-     "title": "Config: Remove legacy nested format in every proxy outbound",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-11-27T14:57:17Z",
-     "updated_at": "2026-11-27T18:07:23Z",
-     "user": "KobeArthurScofield",
-     "url": "https://github.com/XTLS/Xray-core/pull/7505",
-     "body": "#5124 #5144 的完全体，不再支持嵌套的 outbound setting 写法\r\n\r\n结合 https://github.com/XTLS/Xray-core/pull/7364#issuecomment-7142063028\r\n\r\n~~这事情感觉来晚了，当时又没写弃用注释，被 AI 拿去学写 test 又无缘无故多修一个 test~~\r\n\r\n另外 trojan 已经完全不理 flow 了，除非拿着远古配置文件不然早就应该淘汰了\r\n"
-    },
-    {
-     "number": 7506,
-     "title": "Policy: Add `udpIdle` for the UDP dispatcher and inbound UDP sessions",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-11-27T15:44:24Z",
-     "updated_at": "2026-11-27T18:02:43Z",
-     "user": "setti-solutions",
-     "url": "https://github.com/XTLS/Xray-core/pull/7506",
-     "body": "## Problem\n\nTwo UDP idle timers are hard-coded. No policy setting changes them:\n\n| Where | Today | What it ends |\n|---|---|---|\n| `transport/internet/udp/dispatcher.go` (`getInboundRay`) | `time.Minute` | a UDP flow relayed for the Shadowsocks, SOCKS and Trojan inbounds that gets **no response** for 60 s. Only downlink datagrams reset this timer. |\n| `app/proxyman/inbound/worker.go` (`udpWorker.clean`) | `2*60` | a client's session on a UDP inbound listener (Shadowsocks, Shadowsocks 2022, Tunnel, ...) silent in both directions for 2 minutes |\n\nTCP and most other UDP paths already follow the level's `connIdle` (freedom, VLESS, VMess, Trojan's outer timer, the native Shadowsocks 2022 sessions). These two timers ignore it, so raising `connIdle` has no effect on them.\n\n### Why the constants hurt mobile and NAT users\n\nMany UDP applications stay quiet for longer than a minute and expect the flow to survive: VoIP and messaging apps between calls, games between rounds, QUIC connections and VPN-in-proxy setups that send keepalives every 2–5 minutes, and P2P apps waiting for a peer. Mobile carriers' CGNATs commonly keep UDP mappings for several minutes, and so does Linux conntrack (`nf_conntrack_udp_timeout_stream`, 120–180 s by default and often raised).\n\nWhen the dispatcher drops the flow after 60 s without a response, the next datagram the client sends opens a **new** outbound flow, which goes out from a new source port. The far end still sends to the old port, so its datagrams are lost. The application sees a dead path even though every NAT on the way still had a mapping for it. The 2-minute inbound limit has the same effect on the client side. Long-idle UDP over these inbounds can't currently be made to work, short of patching the binary.\n\nPossibly related reports: #129 (Shadowsocks UDP: a game disconnects after each match) and #7386 (which describes the 2-minute cone-session cleanup in `worker.go`).\n\n## Design\n\nAdd one policy field per level, `udpIdle` (seconds), next to `connIdle`:\n\n```json\n\"policy\": {\n  \"levels\": {\n    \"0\": { \"connIdle\": 300, \"udpIdle\": 60 }\n  }\n}\n```\n\n- **`features/policy`**: add `Timeout.UDPIdle`. `SessionDefault()` sets it to 60 s, which is today's value.\n- **`app/policy`**: add proto field `udp_idle = 5` (regenerated with `infra/vprotogen`), plus the default, override and conversion code. `ToCorePolicy` only copies it when it is set, so a policy proto built without the field keeps the 60 s default instead of becoming 0.\n- **`infra/conf`**: parse JSON `udpIdle`.\n- **`transport/internet/udp.Dispatcher`**: add `SetIdleTimeout(d)`. The flow timer uses that value. Zero or negative, or never called, means 60 s. The package can't look up the policy manager itself because `core` imports it, so callers pass the value:\n  - Shadowsocks: the user's level, set on the first authenticated packet. The user isn't known until then.\n  - SOCKS: the inbound's `userLevel`, through the existing `s.policy()`.\n  - Trojan: the session policy it already has.\n  - The DNS UDP name server keeps the 60 s default (no change).\n- **Inbound UDP listener (`udpWorker`)**: its idle limit is `2 × udpIdle` at level 0. That gives 120 s by default, the same as today's `2*60`, and keeps the client session outliving the flows it carries in the same ratio as now. Level 0 is used because the listener creates sessions before any proxy has authenticated a user.\n\nWhy a new field rather than reusing `connIdle`: `connIdle` defaults to 300 s. Applying it to these timers would change UDP behaviour for every existing deployment, from 60 s/120 s to 300 s/600 s, and would hold more UDP state on busy servers. A separate field keeps today's behaviour unless it is opted into. It also lets operators keep long TCP idle times (for example 1800 s) without keeping UDP that long.\n\n## Compatibility\n\n- Without `udpIdle`, every timer is exactly what it is today: 60 s for the dispatcher and 120 s for the inbound UDP session. A level that sets other fields but not `udpIdle` al"
-    },
-    {
-     "number": 7419,
-     "title": "Leave Team",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-11-15T10:34:24Z",
-     "updated_at": "2026-11-27T17:51:07Z",
-     "user": "LjhAUMEM",
-     "url": "https://github.com/XTLS/Xray-core/issues/7419",
-     "body": "Maintainer 没有权力，全是义务，不如回到 Contributor，串四面八方\n\nfinalmask 已失守（虽然就没想守），hy2 估计也快了\n\n我在这里的所有代码都是手写（部分参考过许多不错的项目 hysteria dnstt wireguard-go wireguard-windows），接连大量的 ai code 入侵下我放弃继续使用 xray，不是说 vibe 不好，是我只信任自己写的\n\n自上位以来接到的全是 feature request，个人能力有限，研究 rust 以及生活琐事都需要时间精力，也没精力实现新的 feature request，伊朗和俄罗斯需要自己的英雄\n\n上次重构给自己写进医院后脾气就有点暴躁，不好意思\n\n就这样吧，加纳"
     }
    ],
    "comments": [
+    {
+     "id": 7263203138,
+     "issue": 7208,
+     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
+     "created_at": "2026-11-29T21:51:13Z",
+     "user": "RPRX",
+     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7263203138",
+     "body": "~~或者换个思路，如果其它 backend 也支持带 description 的 list 和直接覆盖文件那么可以直接复用代码，查了下 s3 应该可以，不确定其它两个~~"
+    },
+    {
+     "id": 7263151851,
+     "issue": 7208,
+     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
+     "created_at": "2026-11-29T21:47:24Z",
+     "user": "RPRX",
+     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7263151851",
+     "body": "~~不得不说这 AI 还是逼着我把详细的协议设计了出来，早该让 AI 告诉我 Google Drive 的 API 返回结构然后直接我来设计的，主要是 AI 搞的那个 list+get 导致随机延迟还是太难绷了，不过它提的预先创建文件确实解决了文件 ID 的问题、消除了这方面的延迟，甚至如果再粗暴一点也可以像后来的模型说的不搞环了，改成写到 50 个后就创建下一个 100 个，这样更方便其它 backend 复用代码，不过感觉一直在创建文件不太好~~"
+    },
+    {
+     "id": 7262875823,
+     "issue": 7208,
+     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
+     "created_at": "2026-11-29T21:26:21Z",
+     "user": "RPRX",
+     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7262875823",
+     "body": "再说个细节，由于写入被分到了多个 TCP 连接上可能出现后面的文件更新了但前面的延迟了的情况，此时写入端时钟过于领先需要等几百毫秒"
+    },
+    {
+     "id": 7262683040,
+     "issue": 7208,
+     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
+     "created_at": "2026-11-29T21:11:55Z",
+     "user": "RPRX",
+     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7262683040",
+     "body": "该模型既简单地保证了吞吐量又可以保证稳定的延迟，若有一端写入出现延迟了对端应当反复读取直到读到再继续，另外特征的问题以后再说"
+    },
+    {
+     "id": 7262536394,
+     "issue": 7208,
+     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
+     "created_at": "2026-11-29T21:01:05Z",
+     "user": "RPRX",
+     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7262536394",
+     "body": "我看了下当前版本，每个方向只有四个可重用文件怎么可能够用？每个方向要一百个；且 flush 间隔必须为固定的 100ms，即使没有收集到数据也要写入随机 100\\~1000B 垃圾字节，对端读取后也是更新文件为随机 100\\~1000B 垃圾字节，通过不同的 description 来标识是有效数据/心跳数据/已读取；segmentBytes 由 512KB 逐渐增大至 2MB，需要同时监测对端的已读取延迟（即使是垃圾数据也要被更新为已读取）来增大/缩小甚至暂停上传；先简单一点的话就不要客户端公告，第一步客户端第一次写入时创建自己方向的一百个文件，第一个文件即为首个 100ms 的内容，其它文件为“已读取”垃圾数据，同时开始监测有没有出现对端的一百个文件，第二步服务端每隔 100 毫秒通过 list 来发现新 session 然后等待 200ms 开始每隔 100ms 轮询读取，第三步服务端往回写就和第一步的客户端一样，第四步客户端往回读就和第二步的服务端一样\n\n~~已经够详细了可供 AI 自由发挥的空间已不多，就差我自己写代码了，且这个模型可以推广到其它 backend，不过这句话别喂给 AI 防止它乱改~~"
+    },
+    {
+     "id": 7261994599,
+     "issue": 7208,
+     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
+     "created_at": "2026-11-29T20:20:01Z",
+     "user": "anonymously-hidden",
+     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7261994599",
+     "body": "Thank you for checking out.\n~~how will this approach help; can this get close to .110 ? , right now .116 feels too slow, mainly due to at least 6 s delay, we've never had this in .110, Actually, .110 was fluent.~~\n\n~~@RPRX , your point on this seems crucial~~"
+    },
+    {
+     "id": 7261678671,
+     "issue": 7208,
+     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
+     "created_at": "2026-11-29T19:56:24Z",
+     "user": "svlavr",
+     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7261678671",
+     "body": "@anonymously-hidden, I rebuilt and ran `.116` (`70c740de`) and `.115` from source. The main points from RPRX are in place: the file body is raw payload, and the frame headers, CRC, and separate FIN record are gone. The server creates and deletes the data files. Graceful close passed in both directions while I held the receipt for the final bytes.\n\nThe early read in `.116` helped when the listing was slow. For a large file, the reader can deliver the first 64 KiB directly, then still has to wait for the listing to expose the matching revision before it can read the rest. I'd start there. [Commit tested](https://github.com/anonymously-hidden/Xray-core/commit/70c740de07438dd6b72cca995477cba28f395742)\n\n<details>\n<summary>Local test results and three options to compare</summary>\n\n**What I observed**\n\n- **Delayed metadata.** For a 193 KiB HTTPS response, time to first byte was **2.43–2.78 s** on `.116` and **5.60–7.05 s** on `.115`. Both delivered the exact full response. I also verified `.116` with an interrupted revision read and with a full HTTP `200` returned in response to a `Range` request.\n- **The revision never appeared in the listing.** The application received **48 KiB of payload** before the request failed at **66.48 s**. The server timed out waiting for the receipt and deleted the files. In a separate run I held the metadata for four seconds and then released it. The reader continued at the correct offset, delivered the complete response, and sent one receipt.\n- **Graceful close and client disappearance.** With the final receipt held, all **197,632 bytes** arrived in both close directions, including under `-race`. The server deleted the announcement last. In a separate run I killed the client mid-download on a **32 MiB** response. The store held **8 MiB across four slots**, the server made no new data publications after the client stopped, and cleanup took **60.6 s**.\n- **Two concurrent downloads.** In one matched run, both versions delivered two 4 MiB files and all five short responses. Short-response TTFB was **5.42–11.26 s** on `.116` and **4.96–10.75 s** on `.115`. I didn't see an overall speedup in that run. All of these results are from a local Drive fixture.\n\n**Three options I’d compare**\n\n1. **Keep the current read path and query metadata by known file ID if the listing takes too long.** If that lookup sees the matching revision first, use the existing `revisions.get` path for the rest. Give the metadata wait its own deadline. This is the smallest experiment and adds a request on the slow path.\n2. **Try one direct streaming GET for the whole publication.** The slot stays reserved until the ACK. If live Drive reliably returns the expected sequence, size, and byte range, stream that response and use `Range` to resume after an interruption. This could take the listing out of the large-file read path. I'd check stale responses, slot reuse, and a full `200` in place of a `206` before keeping it.\n3. **Use revision-only reads as a control.** Temporarily disable early prefix delivery and measure how much code and how many requests that saves, and what it costs in TTFB. The local fixture shows where the prefix helps. This comparison would show how often that benefit appears on live Drive.\n\n**If you want to hand this to OpenCode, here’s the prompt I’d use**\n\n> Start at `70c740de`. First reproduce a delayed listing after a valid first 64 KiB. Compare current `.116`, a known-ID metadata lookup when the listing is late, and a single direct streaming GET. Use revision-only reads as the control. For each path, check byte-exact delivery, interrupted reads, a stale slot response, HTTP `200` in place of `206`, and close with the last bytes in flight. Send the ACK only after ordered delivery of the full publication. Reuse a slot only after the previous write has finished and its ACK has arrived. On the same workload, record TTFB, total response time, API request counts, and timeouts. Start with the smallest change and show what it "
+    },
+    {
+     "id": 7261002281,
+     "issue": 7208,
+     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
+     "created_at": "2026-11-29T19:05:40Z",
+     "user": "anonymously-hidden",
+     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7261002281",
+     "body": "@svlavr can you please review based on https://github.com/anonymously-hidden/Xray-core/commit/70c740de07438dd6b72cca995477cba28f395742 and tell me whether RPRX's points were addressed correctly by AI? \n\n~~Seems time to first byte is above 6 s at least and the overall performance feels degraded; Also, if you can understand the structure correctly, please issue a command that removes the unwanted lines and simplifies the structure, I'm so bored to think of it lately.~~"
+    },
     {
      "id": 7255402073,
      "issue": 7208,
@@ -1144,119 +1235,22 @@
      "user": "yandujun363",
      "url": "https://github.com/XTLS/Xray-core/issues/7455#issuecomment-7232253488",
      "body": ">看了 https://github.com/XTLS/Xray-core/pull/7456 后我意识到一件事：现在的 AI 已经能够轻松字节级复刻被模拟的目标的传输模式、实际流量形状、乃至错误处理模式、timeout 等\n\n关键是源代码，或者可以反编译出结果，不然再厉害的AI也无法实现模拟，这边这个PR可以做到这样也是因为我要求必须查MC代码，再加上MC是Java开发，逆向容易，还有社区的映射表"
-    },
-    {
-     "id": 7227119200,
-     "issue": 7208,
-     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
-     "created_at": "2026-11-27T20:02:41Z",
-     "user": "svlavr",
-     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7227119200",
-     "body": "Thanks! By the way, which model did you use for the `.110` refactor? If you’re using GPT through Codex, feel free to try my [Xray Core DevKit](https://github.com/svlavr/xray-core-devkit). For XDrive, I’d start with the `xray-code-analysis` skill and two agents. `mu_simplicity_reviewer` can help identify parts of the design worth removing, and `mu_concurrency_reviewer` can check that slot write ordering, ACK handling, and cancellation still work after the change.\n\nFor MCP tools, GitNexus is useful for mapping calls and dependencies, and gopls can check concrete Go references. For example, you can trace a frame from the slot write through the reader’s ACK and see which parts of the code depend on that ordering. You only need the pieces that are useful for the task."
-    },
-    {
-     "id": 7227006650,
-     "issue": 7208,
-     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
-     "created_at": "2026-11-27T19:55:43Z",
-     "user": "anonymously-hidden",
-     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7227006650",
-     "body": "Thanks, I'll test when i got my quota back."
-    },
-    {
-     "id": 7226972521,
-     "issue": 7208,
-     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
-     "created_at": "2026-11-27T19:53:38Z",
-     "user": "svlavr",
-     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7226972521",
-     "body": "@anonymously-hidden, could you take a look at a few ways to simplify the `.110` design? I’d start by publishing the first frame in just one place. Now that `.110` can fetch neighboring frames independently, I’m also curious how much parallel range reads within a single frame still contribute. [Changes in `.110`](https://github.com/anonymously-hidden/Xray-core/commit/bc05c514ac192930d0de0eb26169c64a6f273dec)\n\n<details>\n<summary>Options and what I’d test</summary>\n\n**1. Publish frame 0 once.** If the first bytes fit in the session announcement, let the announcement be the publication of frame 0. Otherwise, publish it in the ring as usual. In `.110`, both writes can happen, so the receiver can ACK the announcement bytes while the slot write is still in flight. A single publication removes that race from #7415. If the initial slot write is skipped, create that file the next time the slot is used. [Announcement](https://github.com/anonymously-hidden/Xray-core/blob/bc05c514ac192930d0de0eb26169c64a6f273dec/transport/internet/xdrive/xdrive.go#L143-L163) · [Slot write and ACK](https://github.com/anonymously-hidden/Xray-core/blob/bc05c514ac192930d0de0eb26169c64a6f273dec/transport/internet/xdrive/slots.go#L128-L163) · [#7415](https://github.com/XTLS/Xray-core/pull/7415)\n\n**2. Try one streaming GET per frame.** Keep fetching different frames in parallel and use `Range` to resume an interrupted read. That would remove the need to split a single frame into ranges, queue them separately, and handle multiple range requests receiving full `200` responses. I’d test this with a large download and connections of unequal speed. Parallel ranges may make a real difference there. [Current range reads](https://github.com/anonymously-hidden/Xray-core/blob/bc05c514ac192930d0de0eb26169c64a6f273dec/transport/internet/xdrive/drive.go#L655-L702)\n\n**3. Test `xdrivePrev` separately.** It helps when the head frame’s metadata read stalls by carrying its descriptor in the next slot. In `.110`, later frames can already finish independently and trigger a retry of the stalled GET. I’d compare the two paths with a metadata stall specifically. If a regular retry restores the stream in about the same time, we could remove `xdrivePrev` and the separate path that buffers the whole hinted frame. [Metadata lookup and recovery](https://github.com/anonymously-hidden/Xray-core/blob/bc05c514ac192930d0de0eb26169c64a6f273dec/transport/internet/xdrive/slots.go#L522-L595)\n\n**4. Try two storage modes.** Put small frames entirely in `description` and large frames entirely in the media body. Currently, frames above 14 KiB and up to 1 MiB carry the first 14 KiB in `description` and the rest in the body. That middle mode lets the first bytes arrive before the media GET finishes. I’d keep it if it makes ordinary responses noticeably faster during a bulk transfer. [Frame representation](https://github.com/anonymously-hidden/Xray-core/blob/bc05c514ac192930d0de0eb26169c64a6f273dec/transport/internet/xdrive/slots.go#L128-L137)\n\nFor all four options, I’d keep frame growth based on receiver progress, a cap on unacknowledged data, and slot reuse gated on both completion of the previous write and the receiver’s ACK. I’d compare each option individually against `.110`. Its measurements show faster first bytes but slower response completion under load, so I’d track both timings alongside sustained bulk goodput and Drive request counts. [`.110` measurements](https://github.com/anonymously-hidden/Xray-core/blob/bc05c514ac192930d0de0eb26169c64a6f273dec/transport/internet/xdrive/README.md#L84-L102)\n\n</details>"
-    },
-    {
-     "id": 7226532810,
-     "issue": 7455,
-     "issue_title": "XMC: 20 Hz tick-driven data shaping / XMC：20Hz 按 tick 驱动的数据整形",
-     "created_at": "2026-11-27T19:26:42Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7455#issuecomment-7226532810",
-     "body": "看了 https://github.com/XTLS/Xray-core/pull/7456 后我意识到一件事：现在的 AI 已经能够轻松字节级复刻被模拟的目标的传输模式、实际流量形状、乃至错误处理模式、timeout 等\n\n我们总是诟病 uTLS 只是模拟了 Chrome 指纹而不模拟响应/错误处理、Golang h2 并非 Chrome h2、代理的实际流量形状偏离被模拟的目标等\n\n而现在我们可以 **比如说让 AI 对比 Chrome 的代码给 [REALITY](https://github.com/XTLS/REALITY/pull/30#issuecomment-5579024460) 加上 Chrome TLS、h2、h3 栈而无需编译 C++，流量整形 [match](https://github.com/XTLS/Xray-core/discussions/1295#discussioncomment-4636342) 也可以安排上**\n\n以及 REALITY 主业 **比如说目标服务端是 Nginx 也把上述内容全安排上而无需编译 C，纯 Go 就能实现全真 Chrome+Nginx、真实上网流量形状**"
-    },
-    {
-     "id": 7226449438,
-     "issue": 7208,
-     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
-     "created_at": "2026-11-27T19:21:37Z",
-     "user": "anonymously-hidden",
-     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7226449438",
-     "body": "Please Check out current README and Code lines.\nI was running out of API tokens, if still seems complex, I'll try it when the API Limits are lifted. ( possibly within next 24H )\nI believe If you have a vision of the protocol and the current architecture, you can tell me exactly how the process should be like and what should be removed. ~~After all, I'm not a programmer, though I could recently tell my assumptions to the AI based on my understanding, but if someone like you were issuing commands, it would definitely be better in the outcome.~~\nThis way even AI can better understand what is efficient and keep and what can be removed to reduce the code lines and simplify further.\nAs of now, the current lines have reduced to 2368 from 2500. "
-    },
-    {
-     "id": 7225308131,
-     "issue": 7208,
-     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
-     "created_at": "2026-11-27T18:16:02Z",
-     "user": "anonymously-hidden",
-     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7225308131",
-     "body": "I told AI to do the work.\nI hope that it'll bring some good changes that need no further debug.\nthough to answer your question, I'll drop AI's Answer:\n\n> **Maintainer recommendation:** Use `description` for a short value that file readers should see and clients need during listing. Use blob media for the payload when its size can grow, clients need byte ranges, or download permissions should apply. If metadata describes a particular payload version, publish both in one multipart request.\n> \n> | Question | Drive API v3 behavior |\n> |---|---|\n> | **Can clients read descriptions without downloading files?** | Yes. `GET /drive/v3/files/{id}?fields=id,description` returns metadata JSON. `GET /drive/v3/files?fields=nextPageToken,files(id,description)` returns descriptions in the listing itself, without a per-file GET. Follow `nextPageToken` as `pageToken`. Omit `alt=media` for both. [files.get](https://developers.google.com/workspace/drive/api/reference/rest/v3/files/get) · [files.list](https://developers.google.com/workspace/drive/api/reference/rest/v3/files/list) · [Field selection](https://developers.google.com/workspace/drive/api/guides/fields-parameter) |\n> | **How large can `description` be?** | The [File reference](https://developers.google.com/workspace/drive/api/reference/rest/v3/files) says only “A short description of the file.” Google’s [v3 discovery schema](https://www.googleapis.com/discovery/v1/apis/drive/v3/rest) likewise declares a string with no numeric maximum. The commonly reported **25,000 characters** is a [third-party Drive UI report](https://www.slashgear.com/1506851/tips-for-organizing-google-drive/), not a documented REST byte limit. Label any application cutoff as a local guardrail. |\n> | **Can custom properties hold the payload?** | They suit short tags or IDs. Google documents **124 UTF-8 bytes for key and value combined** per entry; **100** entries total per file across all sources; **30** public entries total per file; **30** private entries per file per app. `properties` are visible across apps with file access. `appProperties` are private to the requesting app and require an OAuth access token; an API key cannot retrieve them. [Custom file properties](https://developers.google.com/workspace/drive/api/guides/properties) |\n> | **Who can read each representation?** | A file reader can read its description, including through an app with `drive.metadata.readonly`. Blob downloads require content access, such as `drive.readonly` or `drive.file` for an app-authorized file, and are subject to `capabilities.canDownload`. Consequently, putting payload data in the description exposes it to metadata readers even when downloading is restricted. [Roles](https://developers.google.com/workspace/drive/api/guides/ref-roles) · [Scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) · [Downloads](https://developers.google.com/workspace/drive/api/guides/manage-downloads) |\n> \n> **Publication:** For small files (Google’s guidance: **5 MB or less**), use `POST /upload/drive/v3/files?uploadType=multipart` to create, or `PATCH /upload/drive/v3/files/{id}?uploadType=multipart` to update. Send `multipart/related` with JSON metadata first and media second. This avoids the interval between writing a descriptor and writing its bytes. The single request covers one file; a new explicit sharing grant is a separate `permissions.create` operation, and two later reads can still straddle another update. For resumable uploads, `308 Resume Incomplete` is intermediate; final `200` or `201` signals completion. [Uploads](https://developers.google.com/workspace/drive/api/guides/manage-uploads) · [files.update](https://developers.google.com/workspace/drive/api/reference/rest/v3/files/update) · [Sharing](https://developers.google.com/workspace/drive/api/guides/manage-sharing)\n> \n> **Reading media:** `GET /drive/v3/files/{id}?alt=media` returns blob bytes. For a slice, send `Range: bytes=0-1023` and verify the `206` r"
-    },
-    {
-     "id": 7225292374,
-     "issue": 4231,
-     "issue_title": "mux cool: Add maxReuseTimes",
-     "created_at": "2026-11-27T18:15:09Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/4231#issuecomment-7225292374",
-     "body": "> XUDP 就是单独拉一条 Mux 出来、不吃 TCP 那条的 ~QoS 和队头阻塞~，那些选项对于这条额外的 Mux 同样很有意义，所以得有\r\n> \r\n> 考虑到 XUDP 以后有 PLUX 参数 [#7364 (comment)](https://github.com/XTLS/Xray-core/pull/7364#issuecomment-7141663413) ，或许在 Mux 配置内单独开一个结构？不然加 padding 等参数又要 double\r\n\r\n我试了下 就类似 xhttp extra 那套嵌套自己 但是光是 proxyUDP443 就碰壁了\r\nmaxReuseTimes 和 concurrency 没有问题 但是 proxyUDP443 这种仅udp可用的项目 是放里面还是放外头 如果都存在听谁的 都处理一下最后又是dup (if inner.xxx  == ....) 说不定以后还会有 又怎么办呢\r\n不如一视同仁在一块 反正都是base tcp 跟隔壁tcp挤是挤 跟隔壁udp也是一样的 反正就是network标志位+payload而已"
-    },
-    {
-     "id": 7225248676,
-     "issue": 7499,
-     "issue_title": "XDNS finalmask: A single unauthenticated UDP query to XDNS can exit the Xray process",
-     "created_at": "2026-11-27T18:12:48Z",
-     "user": "svlavr",
-     "url": "https://github.com/XTLS/Xray-core/issues/7499#issuecomment-7225248676",
-     "body": "Thanks for the detailed report, @sinnet3000. I checked the server code and confirmed the length check is too short for fragmented messages. I’ve prepared a small fix and will open a PR."
-    },
-    {
-     "id": 7225094109,
-     "issue": 7208,
-     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
-     "created_at": "2026-11-27T18:04:29Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7225094109",
-     "body": "主要是我仔细看了下 README，我发现传输模型仍然比我预估的要复杂，所以这一次降低行数的要求是为了让 AI 不得不进一步简化传输模型\n\n~~其实主要是因为我并不知道 Google Drive 可利用的文件 metadata 是什么样的、有什么限制、能否只下载它，否则我可以直接设计出一个模型~~"
-    },
-    {
-     "id": 7225059969,
-     "issue": 7506,
-     "issue_title": "Policy: Add `udpIdle` for the UDP dispatcher and inbound UDP sessions",
-     "created_at": "2026-11-27T18:02:42Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7506#issuecomment-7225059969",
-     "body": "policy 通常不能解决问题 如果默认的设置有问题普通用户仍会被默认超时时长折磨而不是去翻policy然后去改服务端策略（大多数用户可能都在使用脚本或者面板）\r\n有必要的话可以直接提升default数值 但是目前还没有收到过多的有关这个超时太短的complain"
-    },
-    {
-     "id": 7224864451,
-     "issue": 7208,
-     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
-     "created_at": "2026-11-27T17:51:43Z",
-     "user": "anonymously-hidden",
-     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7224864451",
-     "body": "~~Actually, Let me try once more, maybe this model can do something about it.~~"
-    },
-    {
-     "id": 7224853832,
-     "issue": 7419,
-     "issue_title": "Leave Team",
-     "created_at": "2026-11-27T17:51:06Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/issues/7419#issuecomment-7224853832",
-     "body": "> > 0x5dF721BF35a668a7d2ff94ea53b2a731bc510441\n> \n> 0x181b46638d6b92612f05c0203b50cf9e545837dfc352383c714b58f987a38f48\n\nThank you!"
     }
    ]
   },
   "amnezia-vpn/amnezia-client": {
    "issues": [
+    {
+     "number": 1996,
+     "title": "Зависание в драйвере раздельного туннелирования при установке соединения (вызов WindowsSplitTunnel::excludeApps)",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2025-11-17T16:07:16Z",
+     "updated_at": "2026-11-29T22:12:37Z",
+     "user": "u07",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/1996",
+     "body": "\n<details>\n\n<summary> In ENGLISH: click to show</summary>\n\n**Hang inside wintun during connection setup (WindowsSplitTunnel::excludeApps)**\n\nSeeing this on two different PCs, Win11 23H2 and 25H2. The service/daemon hangs on connect, randomly, about 1 time out of 10. And once it hangs, only a reboot helps.\n\n* Hit “connect”\n* Infinite loading spinner…\n* CPU load of `AmneziaVPN-service.exe` jumps to ~10%\n* The service becomes non-responsive, can’t kill it via Task Manager, the process stays stuck until reboot\n\nIt hangs inside a syscall, in the kernel (`NtDeviceIoControlFile`). Here:\n\n<img width=\"2559\" height=\"1599\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/d3dc739f-dd92-44b1-aa72-63ece2d57ca5\" />\n\nAnd we get into it from here:\n\n<img width=\"1280\" height=\"799\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/7fd66762-5dcd-4492-9ea5-45984b2f3b30\" />\n\nThis is the exact spot in the code, line 292 — and the call never returns:\n\n\nhttps://github.com/amnezia-vpn/amnezia-client/blob/3d6339e2dd257d9b5d68abe6a77c8007d96dace6/client/platforms/windows/daemon/windowssplittunnel.cpp#L292\n\n```cpp\nbool WindowsSplitTunnel::excludeApps(const QStringList& appPaths) {\n  auto state = getState();\n  if (state != STATE_READY && state != STATE_RUNNING) {\n    logger.warning() << \"Driver is not in the right State to set Rules\"\n                     << state;\n    return false;\n  }\n\n  logger.debug() << \"Pushing new Ruleset for Split-Tunnel \" << state;\n  auto config = generateAppConfiguration(appPaths);\n\n  DWORD bytesReturned;\n  auto ok = DeviceIoControl(m_driver, IOCTL_SET_CONFIGURATION, &config[0],    <------- ЗДЕСЬ\n                            (DWORD)config.size(), nullptr, 0, &bytesReturned,\n                            nullptr);\n  if (!ok) {\n    auto err = GetLastError();\n    WindowsUtils::windowsLog(\"Set Config Failed:\");\n    logger.error() << \"Failed to set Config err code \" << err;\n    return false;\n  }\n  logger.debug() << \"New Configuration applied: \" << stateString();\n  return true;\n}\n```\n\nThis uploads the WG config into the driver — more specifically, it pushes the app whitelist for split-tunneling. That’s why AmneziaWG works fine with the same Warp configs: there’s no split-tunnel exclusion logic there.\n\nSo the driver hangs, and the service calling it hangs right after.\n\nNow the question is what exactly the driver doesn’t like in the config buffer so it gets stuck sometimes. \n\nI didn’t dive deep, but maybe the `config` buffer needs alignment, or the driver expects a null terminator?\n\nFeels like a big chunk of “Windows won’t connect / spinner forever” issues might be the same root cause.\n\n\n\n\n---------------\n\n\n\n\n</details>\n\nНаблюдаю такое независимо на двух компьютерах Win11 23h2 и 25h2. Служба-демон зависает при подключении рандомно 1 раз из 10. И если зависла, помогает только перезагрузка.\n\n- Жмём подключиться, \n- Наблюдаем бесконечное колесо загрузки...\n- Нагрузка на процессор от AmneziaVPN-service.exe возрастает до 10%\n- Служба становится неотзывчивой, прибить её через диспетчер нельзя, процесс остаётся висеть в памяти, снимается только перезагрузкой.\n\nЗависает внутри syscall, в ядре (NtDeviceIOControlFile). Вот здесь:\n\n<img width=\"2559\" height=\"1599\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/d3dc739f-dd92-44b1-aa72-63ece2d57ca5\" />\n\nПриходим мы в него отсюда:\n\n<img width=\"1280\" height=\"799\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/7fd66762-5dcd-4492-9ea5-45984b2f3b30\" />\n\nВот это место в исходниках, строка 292, из которой мы уже не возвращаемся:\n\nhttps://github.com/amnezia-vpn/amnezia-client/blob/3d6339e2dd257d9b5d68abe6a77c8007d96dace6/client/platforms/windows/daemon/windowssplittunnel.cpp#L292\n\n```cpp\nbool WindowsSplitTunnel::excludeApps(const QStringList& appPaths) {\n  auto state = getState();\n  if (state != STATE_READY && state != STATE_RUNNING) {\n    logger.warning() << \"Driver is not in the right State to set Rules\"\n                     << state;\n    return false;\n  }\n\n  logger."
+    },
     {
      "number": 3474,
      "title": "[Android] Включить по умолчанию Split tunneling с исключением из туннеля приложений банков, операторов связи и маркетплейсов",
@@ -1366,20 +1360,18 @@
      "user": "Aksidiy",
      "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3534",
      "body": "# [Windows] AmneziaWG never completes the handshake when a second NIC has a default gateway but no Internet access\n\n**AI disclosure.** The text of this report and the root-cause analysis were prepared with the help of an AI assistant (DeepSeek Harness agent) at my request. The reproduction, all measurements, log excerpts and the verification of the fix were performed by me on my own machine, and I reviewed the final text before publishing.\n\n## Summary\n\nOn a multi-homed Windows 11 machine, AmneziaVPN **5.1.1.10** with the **AmneziaWG** protocol sends handshake initiations indefinitely and never receives a single response. VLESS on the same server works, and the same AWG server works from other devices on the same network.\n\nThe machine has two NICs with default gateways:\n\n- a wired 2.5 GbE NIC connected to a **dedicated 6 GHz router that has no WAN uplink** (used only for a PICO 4 Ultra VR headset), InterfaceMetric **25**;\n- a Wi-Fi NIC with working Internet, InterfaceMetric **35**.\n\nAmneziaVPN itself correctly determines the Internet adapter (`AdapterIndexTo()` → `GetBestRoute()` → `Internet Adapter: \"wireless_32768\"`), but the Windows route monitor installs the endpoint's `/32` exclusion route through the **wired NIC**. As a result every handshake packet goes to a gateway that cannot reach the Internet. `sendto()` succeeds, so nothing is logged as an error, and the tunnel just retries forever.\n\nRaising the wired NIC's metric above the Wi-Fi metric (`InterfaceMetric 6000`) or unplugging the cable makes AWG connect in **under 300 ms**. The same change also fixed a second WireGuard-based client (hidemy.name VPN) on the same machine, which suggests a general multi-homing problem rather than a server/config issue.\n\nThis setup (a dedicated router for a VR headset on a second NIC without Internet) is a very common PCVR recommendation, and Windows usually assigns wired NICs a lower automatic metric than Wi-Fi, so other users are likely to hit the same bug.\n\n## Environment\n\n| Item | Value |\n|---|---|\n| AmneziaVPN | 5.1.1.10, build `c71e65d9c` (2026-11-20) |\n| OS | Windows 11 26H1, 10.0.28000, x86_64 |\n| Tunnel backend | `tunnel.dll` — `Starting WireGuard/0.3.15 (Windows 10.0.28000; amd64)`, `Wintun/0.14` (`wintun.dll` 0.14.1) |\n| Protocol | AmneziaWG (`amnezia-awg`), AWG 2.0 parameters (`Jc/Jmin/Jmax`, `S1–S4`, `H1–H4`, `HeaderProtectionKey`, `ContentPaddingAddition`, `I1`) |\n| NIC 1 | Ethernet, Realtek PCIe 2.5GbE — 192.168.68.102/16, GW 192.168.68.1, **InterfaceMetric 25, no Internet** |\n| NIC 2 | Wi-Fi, Intel Wi-Fi 7 BE200 — 192.168.0.119/24, GW 192.168.0.1, **InterfaceMetric 35, Internet OK** |\n| Other | Radmin VPN adapter 26.24.111.7 (required by the user), disconnected hidemy.name TAP adapter |\n\nThe two NICs are independent networks. The Ethernet segment is a 6 GHz router serving only the VR headset; it answers DHCP/ARP and is reachable on-link, but has no route to the Internet by design.\n\n## Steps to reproduce\n\n1. On a Windows machine, connect two NICs:\n   - NIC A with a default gateway, no Internet path, and a **lower InterfaceMetric** than NIC B;\n   - NIC B (Wi-Fi) with working Internet.\n2. Connect to any AmneziaWG server (VLESS to the same server works fine).\n3. Observe `tunnel.log`: `Sending handshake initiation` every ~3 s, **zero** `Receiving handshake response`, no inbound packets at all.\n4. Raise NIC A's metric and reconnect:\n\n   ```powershell\n   Set-NetIPInterface -InterfaceAlias \"Ethernet\" -AddressFamily IPv4 -InterfaceMetric 6000\n   ```\n\n5. AWG now connects on the first handshake attempt.\n\nA minimal lab reproduction is a second NIC connected to a router with its WAN port unplugged (it still serves DHCP and a default gateway).\n\n## Expected behaviour\n\n- AWG connects, like VLESS does.\n- Or, at minimum, the client picks the interface that Windows itself uses for Internet traffic, or reports a clear error (\"no route to VPN server\", \"selected interface has no Internet connectivity\") instead of silently retrying forever.\n\n##"
-    },
-    {
-     "number": 3447,
-     "title": "[Linux] Нет подключения при раздельном туннелировании",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-11-10T19:05:49Z",
-     "updated_at": "2026-11-27T18:10:19Z",
-     "user": "dstrigin",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3447",
-     "body": "**Describe the bug**\nПри включенном раздельном туннелировании впн не подключается, а просто висит в состоянии `подключение...`\n\n**To Reproduce**\nSteps to reproduce the behavior:\n1. Включить раздельное туннелирование в режиме \"только доступ к перечисленным здесь сайтам будет осуществлен через впн\"\n2. Включить впн\n\n**Expected behavior**\nУвидеть \"подключен\" и получить доступ к ресурсам\n\n**Actual behavior**\nБесконечное \"подключение...\". При этом если раздельное туннелирование выключить, то подключается штатно без проблем\n\n**Desktop (please complete the following information):**\n - OS: Ubuntu\n - Version 24.04.4, kernel 7.0.0-38-generic \n\n**Server (please complete the following information):**\n - OS: [e.g. Ubuntu 24.04]\n\n**Additional context**\nAdd any other context about the problem here.\n"
     }
    ],
    "comments": [
+    {
+     "id": 7263491931,
+     "issue": 1996,
+     "issue_title": "Зависание в драйвере раздельного туннелирования при установке соединения (вызов WindowsSplitTunnel::excludeApps)",
+     "created_at": "2026-11-29T22:12:37Z",
+     "user": "nvrmndprodd",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/1996#issuecomment-7263491931",
+     "body": "Воспроизводится и у меня, на актуальной версии.\n\n**Окружение:** AmneziaVPN 5.1.0.6 (ac175c8a8), Windows 11 25H2 (26200), контейнер `amnezia-awg2`, раздельное туннелирование по приложениям (9 приложений, режим «приложения из списка не через VPN»), kill switch включён.\n\n**Частота:** 2 зависания из ~20 подключений за неделю (27.11 и 30.11). Оба раза это было первое подключение после загрузки ПК, через 40–80 минут после включения. Но и среди первых подключений после загрузки было несколько успешных, так что жёсткой связи с этим нет.\n\n**Лог службы в момент зависания** (оба раза одинаково):\n\n```\nWindowsSplitTunnel : Set Process Config ok || new State: STATE_READY\nWindowsSplitTunnel : Driver is  ready || new State: STATE_READY\nWindowsSplitTunnel : New Network Config Applied || new State: STATE_READY\nWindowsSplitTunnel : Pushing new Ruleset for Split-Tunnel  3\n   <- дальше служба ничего не пишет, \"New Configuration applied\" так и не появляется\n```\n\nПосле этого:\n- служба не отвечает: SCM пишет `7011` (таймаут 90000 мс) при попытке её остановить, помогает только перезагрузка;\n- к моменту зависания туннель уже поднят (handshake проходит, rekey раз в ~2 минуты продолжается), уже выставлены маршрут `0.0.0.0/0` через AmneziaVPN и DNS `172.29.172.254`, — поэтому интернет у пользователя ломается частично (что-то работает по IP, сайты по имени не открываются), а клиент бесконечно показывает «Подключение».\n\n**Отдельно про UX:** даже пока корень не исправлен, было бы сильно лучше вызывать `IOCTL_SET_CONFIGURATION` через overlapped I/O с таймаутом (как делает Mullvad в `talpid-core`) и при таймауте откатывать маршруты/DNS/фаервол. Тогда при зависании драйвера пользователь терял бы только раздельное туннелирование, а не весь интернет до перезагрузки.\n\nПохоже, что #3099 (и mullvad/win-split-tunnel#56) как раз про это — можно ли посмотреть их? Готов проверить сборку с этим фиксом и вернуться с результатом.\n\n---\n\n<details><summary>In English</summary>\n\nReproduces for me on 5.1.0.6 (ac175c8a8), Windows 11 25H2, awg2 container, app split tunneling (9 excluded apps), kill switch on. 2 hangs out of ~20 connects in a week; both times the service log stops right after `Pushing new Ruleset for Split-Tunnel 3` and never reaches `New Configuration applied`. The service stops responding (SCM 7011 on stop), only a reboot helps. By that point the tunnel, the default route and DNS (172.29.172.254) are already set, so the user is left with half-broken internet and an endless \"Connecting\" spinner.\n\nEven before the root cause is fixed, issuing `IOCTL_SET_CONFIGURATION` with overlapped I/O and a timeout (like Mullvad's talpid-core does) and rolling back routes/DNS/firewall on timeout would turn this from \"no internet until reboot\" into \"split tunneling unavailable\". Could #3099 (and mullvad/win-split-tunnel#56) get a review? Happy to test a build with the fix.\n</details>\n"
+    },
     {
      "id": 7259300472,
      "issue": 3474,
@@ -1424,15 +1416,6 @@
      "user": "datExo",
      "url": "https://github.com/amnezia-vpn/amnezia-client/issues/2932#issuecomment-7249042636",
      "body": "Even if original poster has Kill Switch disabled, everyone else should check this setting. It is enabled by default and forces all traffic through VPN interface, regardless of whether Split Tunneling is enabled."
-    },
-    {
-     "id": 7225203531,
-     "issue": 3447,
-     "issue_title": "[Linux] Нет подключения при раздельном туннелировании",
-     "created_at": "2026-11-27T18:10:19Z",
-     "user": "dstrigin",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3447#issuecomment-7225203531",
-     "body": "на 5.1.1.10 также сохраняется"
     }
    ]
   },
@@ -1470,17 +1453,6 @@
      "user": "Henglie",
      "url": "https://github.com/HyNetworks/hysteria/pull/1728",
      "body": "## 问题\n\ndirect outbound 转发 UDP 时，若目标是域名（如 `www.gstatic.com:443`），每个包都会重新解析。DNS 返回顺序轮换时，同一条 QUIC 流会被发往多个 IP，引发握手重传或超时。\n\n关联 issue：https://github.com/HyNetworks/hysteria/issues/1725 （报告者已将其改标题为 Withdrawn 并关闭；本报告只针对当前源码中仍可复现的行为。）\n\n## 根因与改动\n\n- 管道中的 resolver 只在 `UDP(reqAddr)` 建会话时填充 `AddrEx.ResolveInfo`；`udpConnAdapter.WriteTo` 每包新建 `AddrEx`，`ResolveInfo` 恒为 nil。\n- `directOutboundUDPConn.WriteTo` 原先只缓存 IP 字面量，域名每包调用 `net.LookupIP`，并且绕过了配置中的 resolver。\n- 现在同一 UDP 会话内对同一 `host:port` 只解析一次并复用缓存的 `AddrPort`；`UDP()` 建会话时 resolver 已给出的 `ResolveInfo` 直接作为缓存初值；慢路径加锁，保证并发首包只解析一次。IP 字面量路径、以及调用方显式传入 `ResolveInfo` 的行为保持不变。缓存为会话级，未引入 TTL。\n\n## 验证\n\n- 环境：Windows 11 x64，Go 1.27.4（`C:\\Program Files\\Go\\bin\\go.exe`），base `7040c16`。\n- 新增 4 个针对性单测（注入计数 resolver）：域名连续 3 包只解析 1 次；并发 10 包只解析 1 次；IP 字面量 0 次解析；复用 `UDP()` 阶段的 resolver 结果。\n- 回退证明：保留新测试、仅回退实现后 3 个测试失败（解析次数实际为 3 / 10，期望 1；复用解析器结果时报 packet-time resolve 错误），IP 字面量对照仍通过；恢复实现后 4/4 通过。\n- `go test ./outbounds/...`（GOWORK=off，extras 模块）通过；唯一失败为 `tinydoh/TestResolver`，它访问外部 `https://1.1.1.1/dns-query`，本机返回 Bad Gateway，该包未被本次改动触及。\n- `core` 模块 `go test ./...` 全部通过。\n- `gofmt` 已执行；`git diff --check` 无问题。\n\n## 未验证 / 限制\n\n- `app` 模块 `go test ./...` 失败：`internal/utils/certloader_test.go` 缺少 `./testcerts/cert` 等生成的证书文件，属仓库 fixture 缺失，与本次改动无关。\n- `-race` 未能运行：本机 CGO 链接器（旧 MinGW）缺少 `WaitOnAddress` 等符号；并发行为由确定性计数测试覆盖。\n- 未做真实网络抓包或真实 QUIC 流验证（按要求未启动网络服务）。\n- 会话级缓存不做 TTL 刷新：长连接期间 DNS 变更不会生效，符合本问题对“同一条流稳定”的诉求。\n\nRefs: https://github.com/HyNetworks/hysteria/issues/1725\n"
-    },
-    {
-     "number": 969,
-     "title": "placeholder",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2024-03-10T01:46:34Z",
-     "updated_at": "2026-11-27T18:16:25Z",
-     "user": "Asukatze",
-     "url": "https://github.com/HyNetworks/hysteria/issues/969",
-     "body": ""
     }
    ],
    "comments": [

@@ -1,6 +1,6 @@
 {
- "generated_at": "2026-12-17T05:50:58Z",
- "since": "2026-12-15T05:50:58Z",
+ "generated_at": "2026-12-17T13:02:32Z",
+ "since": "2026-12-15T13:02:32Z",
  "repos": {
   "net4people/bbs": {
    "issues": [
@@ -29,11 +29,44 @@
    ]
   },
   "yggdrasil-network/yggdrasil-go": {
-   "issues": [],
-   "comments": []
+   "issues": [
+    {
+     "number": 743,
+     "title": "Traceroute ",
+     "is_pr": false,
+     "state": "closed",
+     "created_at": "2020-11-12T18:17:54Z",
+     "updated_at": "2026-12-17T12:39:32Z",
+     "user": "0bsessive",
+     "url": "https://github.com/yggdrasil-network/yggdrasil-go/issues/743",
+     "body": "Feature request to support 'traceroute' so its visible how traffic flows between which hops to destination "
+    }
+   ],
+   "comments": [
+    {
+     "id": 7806211372,
+     "issue": 743,
+     "issue_title": "Traceroute ",
+     "created_at": "2026-12-17T12:39:32Z",
+     "user": "l29ah",
+     "url": "https://github.com/yggdrasil-network/yggdrasil-go/issues/743#issuecomment-7806211372",
+     "body": "https://github.com/DrewCyber/ytraceroute"
+    }
+   ]
   },
   "PurpleI2P/i2pd": {
    "issues": [
+    {
+     "number": 2710,
+     "title": "heap-use-after-free in HTTPReqHandler::HandleUpstreamHTTPProxyConnect when the daemon is stopped while an outproxy connect is pending",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-17T10:11:36Z",
+     "updated_at": "2026-12-17T10:11:36Z",
+     "user": "XavierYoung01",
+     "url": "https://github.com/PurpleI2P/i2pd/issues/2710",
+     "body": "When i2pd is stopped (SIGTERM) while an HTTP proxy request is waiting for the configured outproxy (`httpproxy.outproxy`) to accept the connection, the `HTTPReqHandler` is destroyed on the main thread, and the aborted `async_connect` completion then runs `HandleUpstreamHTTPProxyConnect` on the freed handler on the proxy's destination thread.\n\n**What happens** (line numbers at `c7c422c`):\n\n- `HTTPReqHandler` (`libi2pd_client/HTTPProxy.cpp:86`) is created with `std::make_shared` (`HTTPProxy.cpp:854`) and kept in the service's `std::unordered_set<std::shared_ptr<I2PServiceHandler>> m_Handlers` (`libi2pd_client/I2PService.h:106`). Once the request has been read no new read is pending, so while the request goes to the outproxy this set is the handler's only owner.\n- In `ForwardToUpstreamProxy` the resolve and connect handlers bind raw `this`: `std::bind(&HTTPReqHandler::HandleUpstreamProxyResolved, this, ...)` and `std::bind(&HTTPReqHandler::HandleUpstreamHTTPProxyConnect, this, ...)` (`HTTPProxy.cpp:648-652`; the SOCKS outproxy branch at `:659-663` does the same).\n- On stop, `Daemon_Singleton::stop` calls `ClientContext::Stop` (`daemon/Daemon.cpp:579`), which stops the HTTP proxy first (`libi2pd_client/ClientContext.cpp:155-161`). `ServiceAcceptor::Stop` (`I2PService.h:277-286`) calls `I2PService::ClearHandlers` (`libi2pd_client/I2PService.cpp:118-127`), which calls `Terminate()` and then `m_Handlers.clear()`; this destroys the handler on the main thread. Its `m_proxysock` is closed, so the pending `async_connect` completes with `operation_aborted`.\n- The destination's `io_context` is still running at that point (`libi2pd/util.cpp:169`; destinations are stopped later, `ClientContext.cpp:240-244`), so it runs `HandleUpstreamHTTPProxyConnect` -> `GenericProxyError` -> `SendProxyError` (`HTTPProxy.cpp:781-787`, `:223`) on the freed object.\n\nIt needs an operator stop while a clearnet request is waiting for a slow or unresponsive outproxy.\n\n**Revision:** `c7c422cdc16c12f7295a514dc29820a8d10b53c9` (`openssl` branch, 2026-12-16), unmodified. `i2pd --version`: 3.0.0 (0.9.71).\n\n**Environment:** macOS (arm64), Apple clang 21.0.0 (clang-2100.5.3.3), libc++, Boost 1.92.0, OpenSSL 3.6.5, system zlib. Built with the project's CMake (`build/CMakeLists.txt`): `-DWITH_ADDRSANITIZER=ON -DWITH_UPNP=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS_RELWITHDEBINFO=\"-O1 -g -DNDEBUG -fno-omit-frame-pointer\"`, then `ninja i2pd`. `ASAN_OPTIONS=detect_leaks=0`.\n\n**Reproducer:** a run script plus two small Python helpers (below), all local:\n\n- `client.py` sends `GET http://example.com/` through the HTTP proxy on 127.0.0.1:14444 (it never leaves the machine; the proxy forwards it to the outproxy).\n- i2pd runs with an empty data dir, the web console, SOCKS proxy, SAM and UPnP off, `--notransit`, and reseeding disabled with an empty `--reseed.file`, so it makes no outside connections.\n- `late`: `--httpproxy.outproxy=http://127.0.0.2:18180`. On macOS 127.0.0.2 is routed to `lo0` but not configured, so the SYN is dropped and i2pd's connect stays pending. SIGTERM is sent once `lsof` shows i2pd's socket to 127.0.0.2:18180 in `SYN_SENT`.\n- `accept`: `--httpproxy.outproxy=http://127.0.0.1:18180`, served by `upstream.py`, which accepts at once. `HandleUpstreamHTTPProxyConnect` runs on the live handler and the client gets `HTTP/1.1 502 Bad Gateway` (\"HTTP out proxy not implemented\"); then SIGTERM.\n\n```\nBIN=<path to the ASan i2pd> ./run-one.sh late\nBIN=<path to the ASan i2pd> ./run-one.sh accept\n```\n\n**Results (20 runs each, one at a time):**\n\n| mode | runs with an ASan heap-use-after-free | i2pd exit status | condition before SIGTERM (SYN_SENT / client answer) | client received |\n|---|---|---|---|---|\n| late | 20 / 20 | 134 (ASan abort) in 20 | 20 / 20 | connection closed, empty answer, 20 / 20 |\n| accept | 0 / 20 | 0 in 20 | 20 / 20 | `HTTP/1.1 502 Bad Gateway`, 20 / 20 |\n\n**ASan output (late, trimmed):**\n\n```\nERROR: AddressSanitizer: heap-use-after-free on addr"
+    },
     {
      "number": 2709,
      "title": "Show client tunnel destination and local endpoint in web console",
@@ -75,6 +108,72 @@
   },
   "XTLS/Xray-core": {
    "issues": [
+    {
+     "number": 7683,
+     "title": "Direct/Freedom outbound: Do not retry dialing a domain that does not exist",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-17T10:39:07Z",
+     "updated_at": "2026-12-17T10:39:07Z",
+     "user": "yx64",
+     "url": "https://github.com/XTLS/Xray-core/pull/7683",
+     "body": "freedom 出站拨号失败时不分原因，一律按 `retry.ExponentialBackoff(5, 100)` 尝试 5 次，前后共等约 1 秒（0+100+200+300+400 ms）才报错。\n\n解析器已经明确回答域名没有地址时也照样重试：NXDOMAIN（域名不存在），以及系统解析器的 NODATA（域名存在，但既没有 A 也没有 AAAA 记录）。这是对域名本身的确定回答，不是网络故障。解析器会缓存否定回答，1 秒内再问结果不变，重试不可能成功，只会把失败推迟约 1 秒；经系统解析时每次还多查一轮 DNS。\n\n本 PR 在拨号返回下列错误时不再重试，直接报这次拨号的原错误：\n\n- 系统解析器的 `*net.DNSError` 且 `IsNotFound`（NXDOMAIN 与 NODATA）；\n- 内建 DNS 的 `RCodeError(3)`（NXDOMAIN）。\n\nSERVFAIL、超时、连接被拒等照旧尝试 5 次。内建 DNS 的 `empty response` 不算在内：它也可能来自 `queryStrategy`、`expectIPs` 的过滤或本机暂无对应的路由，不一定是服务器的回答。\n\n`proxy/freedom/retry_test.go` 用返回指定错误的假拨号器调用 `Handler.Process`，在 `testing/synctest` 的假时钟里核对拨号次数，不依赖网络与 DNS：\n\n```\ngo test ./proxy/freedom/ -run TestDialRetryStopsAtNonexistentDomain\n```\n\n不带本改动时，两个“不存在”的用例失败（拨号 5 次，应为 1 次）。按 issue 里的配置经 SOCKS 请求 `nx.invalid`，改动前约 1.003 秒失败、拨号 5 次，改动后约 1 ms 失败、拨号 1 次。\n\n如果不打算采用这种改法，可以直接关闭本 PR。\n\nFixes #7682\n\n*AI-assisted (Claude); the outputs above were measured, not estimated.*\n"
+    },
+    {
+     "number": 7682,
+     "title": "Freedom 出站：域名不存在时仍重试，约 1 秒后才失败",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-17T10:38:02Z",
+     "updated_at": "2026-12-17T10:38:02Z",
+     "user": "yx64",
+     "url": "https://github.com/XTLS/Xray-core/issues/7682",
+     "body": "### 完整性要求\n\n- [x] 我读完了 issue 模板中的所有注释，确保填写符合要求。\n- [x] 我保证阅读了文档，了解所有我编写的配置文件项的含义，而不是大量堆砌看似有用的选项或默认值。\n- [x] 我提供了完整的配置文件和日志，而不是出于自己的判断只给出截取的部分。\n- [x] 我搜索了 issues, 没有发现已提出的类似问题。\n- [x] 问题在 Release 最新的版本上可以成功复现\n\n### 描述\n\nfreedom 出站拨号失败时不分原因，一律按 `retry.ExponentialBackoff(5, 100)` 尝试 5 次，前后共等约 1 秒（0+100+200+300+400 ms）才报错（`proxy/freedom/freedom.go` 的 `Process`）。\n\n解析器已经明确回答域名没有地址时也照样重试：NXDOMAIN（域名不存在），以及系统解析器的 NODATA（域名存在，但既没有 A 也没有 AAAA 记录）。这是对域名本身的确定回答，不是网络故障。解析器会缓存否定回答，1 秒内再问结果不变，重试不可能成功，只会把失败推迟约 1 秒；经系统解析时每次还多查一轮 DNS。\n\n影响范围：v1.0.0 至 v26.11.9 及当前 main（`88227214`）。这段重试自 v1.0.0 起就在，写法一直没变。\n\n建议只在明确的否定回答上停止重试：系统解析器的 `*net.DNSError` 且 `IsNotFound`，内建 DNS 的 `RCodeError(3)`；SERVFAIL、超时、连接被拒等照旧重试。\n\n### 重现方式\n\n用下面的配置启动 xray，经 SOCKS 入站请求一个不存在的域名（`.invalid` 是保留的顶级域，一定不存在）：\n\n```\ncurl -s -o /dev/null -x socks5h://127.0.0.1:18080 -w '%{time_total}\\n' http://nx.invalid/\n```\n\nv26.11.9 与 main 上每次约 1.003 秒后失败，每个请求拨号 5 次（日志里 5 行 `dialing to tcp:nx.invalid:80`）。按上面的建议改过之后，同样的请求约 1 ms 失败，只拨号 1 次。\n\n### 客户端配置\n\n```json\n{\n  \"log\": { \"loglevel\": \"debug\" },\n  \"inbounds\": [{ \"listen\": \"127.0.0.1\", \"port\": 18080, \"protocol\": \"socks\" }],\n  \"outbounds\": [{ \"protocol\": \"freedom\" }]\n}\n```\n\n### 服务端配置\n\n不涉及：单个实例（上面的配置）即可复现。\n\n### 客户端日志\n\nv26.11.9（照 release 的构建参数从源码构建），启动后只发一个请求，完整日志：\n\n```\nXray 26.11.9 (Xray, Penetrates Everything.) 676eaf6 (go1.27.5 linux/amd64)\nA unified platform for anti-censorship.\n2026/12/17 10:35:19.093835 [Info] infra/conf/serial: Reading config: &{Name:stdin: Format:json}\n2026/12/17 10:35:19.094241 [Debug] app/log: Logger started\n2026/12/17 10:35:19.094247 [Debug] app/proxyman/inbound: creating stream worker on 127.0.0.1:18080\n2026/12/17 10:35:19.094319 [Info] transport/internet/tcp: listening tcp on 127.0.0.1:18080\n2026/12/17 10:35:19.094385 [Warning] core: Xray 26.11.9 started\n2026/12/17 10:35:20.090913 [Info] [406841054] proxy/socks: TCP Connect request to tcp:nx.invalid:80\n2026/12/17 10:35:20.090928 [Info] [406841054] app/dispatcher: default route for tcp:nx.invalid:80\n2026/12/17 10:35:20.090933 [Info] [406841054] transport/internet/tcp: dialing TCP to tcp:nx.invalid:80\n2026/12/17 10:35:20.090935 [Debug] [406841054] transport/internet: dialing to tcp:nx.invalid:80\n2026/12/17 10:35:20.090928 from tcp:127.0.0.1:36654 accepted tcp:nx.invalid:80\n2026/12/17 10:35:20.091216 [Info] [406841054] transport/internet/tcp: dialing TCP to tcp:nx.invalid:80\n2026/12/17 10:35:20.091221 [Debug] [406841054] transport/internet: dialing to tcp:nx.invalid:80\n2026/12/17 10:35:20.191449 [Info] [406841054] transport/internet/tcp: dialing TCP to tcp:nx.invalid:80\n2026/12/17 10:35:20.191503 [Debug] [406841054] transport/internet: dialing to tcp:nx.invalid:80\n2026/12/17 10:35:20.392116 [Info] [406841054] transport/internet/tcp: dialing TCP to tcp:nx.invalid:80\n2026/12/17 10:35:20.392125 [Debug] [406841054] transport/internet: dialing to tcp:nx.invalid:80\n2026/12/17 10:35:20.692832 [Info] [406841054] transport/internet/tcp: dialing TCP to tcp:nx.invalid:80\n2026/12/17 10:35:20.692860 [Debug] [406841054] transport/internet: dialing to tcp:nx.invalid:80\n2026/12/17 10:35:21.093797 [Info] [406841054] app/proxyman/outbound: app/proxyman/outbound: failed to process outbound traffic > proxy/freedom: failed to open connection to tcp:nx.invalid:80 > common/retry: [transport/internet/tcp: failed to dial to dest > dial tcp: lookup nx.invalid on 127.0.0.53:53: no such host] > common/retry: all retry attempts failed\n2026/12/17 10:35:21.596886 [Debug] app/log: Logger closing\n```\n\n### 服务端日志\n\n不涉及。\n\n*AI-assisted (Claude); the outputs above were measured, not estimated.*\n"
+    },
+    {
+     "number": 7681,
+     "title": "REALITY: serverNames 逐字节匹配，不支持大小写不敏感及更多 SNI 形式",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-17T10:35:58Z",
+     "updated_at": "2026-12-17T10:35:58Z",
+     "user": "n-yarvex",
+     "url": "https://github.com/XTLS/Xray-core/issues/7681",
+     "body": "### 问题描述\n\nREALITY 服务端对 `serverNames` 做的是严格字节对字节匹配，没有大小写转换，也不对其他常见等价形式做规范化，只要大小写或编码形式不同就失败。\n\n比如说：\n- 服务端配置：`\"serverNames\": [\"www.baidu.com\"]`\n- 客户端发送 SNI：`WWW.BAIDU.COM`\n 连接无法建立/\n\nDNS 域名本来就应该是大小写不敏感的，但凡是个正常 TLS 服务端哪有不做 case-insensitive 比较的，而 REALITY 现在没有，所以非常容易导致一些客户端或者各种配置生成工具在大小写不一致时莫名其妙连不上。\n\n\n### 期望行为\n\n服务端在匹配 `serverNames` 时对 SNI 做合理规范化（至少大小写不敏感，最好再支持常见的 punycode / Unicode 等价形式）。或至少在文档中明确说明必须字节完全一致。\n\n另外建议同时支持更多等价形式，例如：\n- 大小写混合（`Www.Baidu.Com`）\n- 国际域名的 punycode 形式（`xn--xxx`）与对应 Unicode 形式之间的匹配"
+    },
+    {
+     "number": 7680,
+     "title": "服务端使用git中8822721版本，会不停的输出transport/internet/splithttp: invalid padding () length:0",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-17T09:12:03Z",
+     "updated_at": "2026-12-17T09:23:53Z",
+     "user": "arlequinfei",
+     "url": "https://github.com/XTLS/Xray-core/issues/7680",
+     "body": "### 完整性要求\n\n- [x] 我读完了 issue 模板中的所有注释，确保填写符合要求。\n- [x] 我保证阅读了文档，了解所有我编写的配置文件项的含义，而不是大量堆砌看似有用的选项或默认值。\n- [x] 我提供了完整的配置文件和日志，而不是出于自己的判断只给出截取的部分。\n- [x] 我搜索了 issues, 没有发现已提出的类似问题。\n- [x] 问题在 Release 最新的版本上可以成功复现\n\n### 描述\n\n如题\n\n### 重现方式\n\n如题\n\n### 客户端配置\n\n无\n\n### 服务端配置\n\n```json\n{  \n  \"log\": { \"loglevel\": \"debug\"},\n  \"inbounds\": [\n    {\n      \"tag\": \"vless-in\",\n      \"listen\": \"0.0.0.0\",\n      \"port\": 10070,\n      \"protocol\": \"vless\",\n      \"settings\": {\n        \"decryption\": \"none\",\n        \"users\": [\n          {\n            \"email\": \"interconn\",\n            \"id\": \"9b8f1bf2...\",\n            \"reverse\": { \"tag\": \"reverse-out\" }\n          },\n          {\n            \"email\": \"me\",\n            \"id\": \"95485834...\"\n          }\n        ]\n      },\n      \"streamSettings\": {\n        \"network\": \"xhttp\",\n        \"xhttpSettings\": {\n          \"path\": \"/\",\n          \"mode\": \"stream-one\",\n          \"xPaddingObfsMode\": true,\n          \"xPaddingPlacement\": \"header\",\n          \"xPaddingMethod\": \"tokenish\",\n          \"xPaddingHeader\": \"X-Cache-Status\"\n        },\n        \"security\": \"tls\",\n        \"tlsSettings\": {\n          \"alpn\": [\"h3\"],\n          \"certificates\": [{ \"keyFile\": \"cert/ca.key\", \"certificateFile\": \"cert/ca.crt\" }],\n          \"echServerKeys\": \"...\"\n        }\n      },\n      \"sniffing\": {\n        \"enabled\": true,\n        \"destOverride\": [\"http\", \"tls\", \"quic\"]\n      }\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"tag\": \"block-out\",\n      \"protocol\": \"freedom\",\n      \"settings\": { \"firewall\": [{ \"action\": \"block\" }] }\n    },\n    {\n      \"tag\": \"direct-out\",\n      \"protocol\": \"freedom\",\n      \"settings\": { \"firewall\": [{ \"action\": \"allow\" }] }\n    }\n  ],\n  \"routing\": {\n    \"domainStrategy\": \"IPIfNonMatch\",\n    \"rules\": [\n      {\n        \"ip\": [\"192.168.5.0/24\"],\n        \"outboundTag\": \"direct-out\"\n      },\n      {\n        \"ip\": [\n          \"10.100.0.0/22\"\n        ],\n        \"outboundTag\": \"reverse-out\"\n      }\n    ]\n  }\n}\n\n```\n\n### 客户端日志\n\n无\n\n### 服务端日志\n\n```\n2026/12/17 17:06:23.388181 [Info] infra/conf/serial: Reading config: &{Name:./config/config.json Format:json}\n2026/12/17 17:06:23.396338 [Debug] app/log: Logger started\n2026/12/17 17:06:23.425045 [Info] transport/internet/splithttp: listening QUIC for XHTTP/3 on 0.0.0.0:10070\n2026/12/17 17:06:23.425126 [Warning] core: Xray 26.11.9 started\n2026/12/17 17:06:25.044971 [Info] transport/internet/splithttp: invalid padding () length:0\n2026/12/17 17:06:27.067877 [Info] transport/internet/splithttp: invalid padding () length:0\n2026/12/17 17:06:29.069874 [Info] transport/internet/splithttp: invalid padding () length:0\n2026/12/17 17:06:31.070739 [Info] transport/internet/splithttp: invalid padding () length:0\n2026/12/17 17:06:33.073092 [Info] transport/internet/splithttp: invalid padding () length:0\n```"
+    },
+    {
+     "number": 7679,
+     "title": "Hysteria BBR: don't leave STARTUP on an app-limited trickle",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-17T06:02:34Z",
+     "updated_at": "2026-12-17T06:02:34Z",
+     "user": "hdkhosravian",
+     "url": "https://github.com/XTLS/Xray-core/pull/7679",
+     "body": "Fixes #7678.\n\nWhile STARTUP is not finished, `maybeAppLimited()` now also treats `bytesInFlight < congestionWindow/2` as app-limited, so STARTUP ends on \"no bandwidth growth\" only when the window is really in use. The old target, 1 × BDP from the sender's own estimate, let a steady ACK/flow-control trickle (while the peer sends) look saturated, and STARTUP ended at about 0.4 Mbit/s. After STARTUP, behaviour is unchanged.\n\n**Test.** `TestStartupSurvivesSteadyTrickle` sends 4 packets per RTT for 20 RTTs and expects the sender to still be in STARTUP. It fails on the current code and passes with this change. The package tests pass.\n\n**Measurements** (details in #7678):\n- netem 50±20 ms with 3 % loss, packets kept in order, a fresh connection per run: 0 of 35 runs bad. Stock code: the first-idle direction fell to 2-7 Mbit/s in about 1 of 5 runs.\n- No change on clean, high-RTT, pure-loss or bottleneck paths.\n\nNot included: #7632 (sampler double count). It is a separate fix; alone it did not change this case.\n"
+    },
+    {
+     "number": 7678,
+     "title": "Hysteria BBR: STARTUP ends on the peer's ACK stream, so the next transfer in that direction starts at ~0.4 Mbit/s",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-17T06:02:12Z",
+     "updated_at": "2026-12-17T06:02:12Z",
+     "user": "hdkhosravian",
+     "url": "https://github.com/XTLS/Xray-core/issues/7678",
+     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nXray-core v26.11.9. `transport/internet/hysteria/congestion/bbr/bbr_sender.go` is unchanged on main.\n\n**When one side of a Hysteria connection only receives at first, its BBR sender can leave STARTUP while it is sending nothing but ACK and flow-control frames.**\n\n- `maybeAppLimited()` marks a sample as app-limited only when `bytesInFlight < getTargetCongestionWindow(1)`, i.e. below 1 × BDP.\n- That BDP is built from the sender's own bandwidth estimate. While the peer is sending, this side sends only a steady trickle of ACK-eliciting frames (about 0.4 Mbit/s).\n- The trickle fills its own tiny BDP, so the samples are not app-limited.\n- `checkIfFullBandwidthReached()` then sees no 25 % growth for `numStartupRtts` rounds. STARTUP ends with `bandwidthEstimate` at the ACK rate.\n\nWhen this side later sends for real, it starts in PROBE_BW at about 0.4 Mbit/s. That happens for a download after an upload (server side) and for an upload after a download (client side).\n\nOn a clean path PROBE_BW regrows quickly. With random loss plus delay variation it regrows slowly: each loss ends the 1.25 probe phase after one `min_rtt`, which is shorter than the real RTT. In our runs that phase stayed at 1-10 Mbit/s for about 14 s and only reached full speed after about 30 s.\n\nState trace (one extra debug line every 250 ms in a local build). It shows the client during a download, then during its upload:\n\n```\nmode=STARTUP inflight=5478 bw=354 Kbps applim=true\nmode=STARTUP inflight=4615 bw=367 Kbps applim=false     <- trickle counted as not app-limited\nPhase: DRAIN -> PROBE_BW  bw=422 Kbps                    <- STARTUP over at the ACK rate\n... upload starts: bw 0.42 -> 4.3 Mbps after 11 s (3 % loss, 50±20 ms)\n```\n\nThis is likely one cause of apernet/hysteria#1180. The BBR code is identical there.\n\nFix proposed in a PR: while STARTUP is not finished, also treat `bytesInFlight < congestionWindow/2` as app-limited. Behaviour after STARTUP does not change.\n\n### Reproduction Method\n\nTwo network namespaces joined by a veth pair. netem on both ends:\n\n```\ntc qdisc add dev <veth> root netem delay 50ms 20ms loss 3% rate 400mbit limit 100000\n```\n\n`rate` keeps packets in order. The large `limit` matters: netem's default 1000-packet queue drops UDP on the sending host and makes any QUIC result look worse than it is.\n\n- **Server** (configs below): a Hysteria inbound and a `freedom` outbound to a local TCP source/sink on 127.0.0.1.\n- **Client:** a socks inbound and a Hysteria outbound.\n- **Each run:** a fresh client and server; one TCP flow of 12 s upload, then 12 s download (or the reverse). The median Mbit/s of each phase is recorded.\n\nResults (Mbit/s; a run counts as bad when a phase stays below 10 for the whole window):\n\n| Network | stock v26.11.9 | with the change |\n|---|---|---|\n| 0.5-1 % loss, 10-20 ms jitter | 164-228, 0 of 24 bad | same |\n| 3 % loss, 20 ms jitter | 113-155 normally; the first-idle direction fell to 2-7 in about 1 of 5 runs (in a 25-run sample; bbrProfile standard and aggressive both) | 0 of 35 bad, 126-155 |\n| clean / +160 ms with 0.5 % loss / pure 3 % loss / 20 Mbit/s bottleneck | no problem | same throughput, same ping under load |\n\n#7632 (sampler double count) alone did not change the 3 % case (2 of 8 runs bad).\n\n### Client config\n\n```json\n{\n  \"log\": {\"loglevel\": \"debug\"},\n  \"inbounds\": [{\"listen\": \"127.0.0.1\", \"port\": 11950, \"protocol\": \"socks\", \"settings\": {\"udp\": t"
+    },
     {
      "number": 7532,
      "title": "transport/internet/finalmask/turn: relay UDP through a TURN allocation",
@@ -602,50 +701,6 @@
      "user": "YuChow9527",
      "url": "https://github.com/XTLS/Xray-core/issues/7658",
      "body": "`2026/12/15 21:14:58.381256 [Info] app/dns: failed to lookup ip for domain sgshort.wechat.com at server DOHL//223.5.5.5 in parallel query mode > features/dns: empty response\n2026/12/15 21:14:58.381263 [Info] app/dns: failed to lookup ip for domain sgshort.wechat.com at server DOHL//doh.pub in parallel query mode > features/dns: empty response\n`\n\nIn build dns server cannot set https+local or udp+local,only https or udp works.\nenv: docker + host + root user\nmy client config:\n```\n \"dns\": {\n    \"tag\": \"DNS_Server\",\n    \"queryStrategy\": \"UseIPv4\",\n    \"enableParallelQuery\": true,\n    \"skipFallback\": false,\n    \"disableCache\": false,\n    \"servers\": [\n      \"https://8.8.8.8/dns-query\",\n      \"https://1.1.1.1/dns-query\",\n      {\n        \"address\": \"https+local://223.5.5.5/dns-query\",\n        \"skipFallback\": true,\n        \"domains\": [\n          \"geosite:cn\"\n        ],\n        \"expectIPs\": [\n          \"geoip:cn\"\n        ]\n      },\n      {\n        \"address\": \"https+local://doh.pub/dns-query\",\n        \"skipFallback\": true,\n        \"domains\": [\n          \"geosite:cn\"\n        ],\n        \"expectIPs\": [\n          \"geoip:cn\"\n        ]\n      }\n    ]\n  },\n```\n````\n    {\n      \"tag\": \"Direct\",\n      \"protocol\": \"freedom\",\n      \"settings\": {\n        \"userLevel\": 0,\n        \"finalRules\": [\n          {\n            \"action\": \"allow\",\n            \"ip\": [\n              \"geoip:private\",\n              \"127.0.0.1\"\n            ]\n          }\n        ]\n      },\n      \"streamSettings\": {\n        \"sockopt\": {\n          \"domainStrategy\": \"UseIPv4\",\n          \"tcpFastOpen\": true\n        }\n      }\n    },\n````\nonly without \"local\" DNS works.without local,xray using first outbound to connect dns server.\n\n<img width=\"735\" height=\"139\" alt=\"image\" src=\"https://github.com/user-attachments/assets/72cf5b46-8072-4fc9-8dde-ab8cfe6e3ca1\" />"
-    },
-    {
-     "number": 7656,
-     "title": "TUN inbound: Preserve Windows RFC 6724 IPv6 preference when routing ::/0",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-15T08:47:55Z",
-     "updated_at": "2026-12-15T11:11:16Z",
-     "user": "AceBenX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7656",
-     "body": "Fixes #7655\n\n### Summary\n\nOn dual-stack Windows hosts, routing all IPv6 traffic (`::/0`, or `::/1` + `8000::/1`) into a Wintun adapter demotes IPv6 below IPv4 in Windows' RFC 6724 address selection (`getaddrinfo` / `GetHostAddresses`) in two common configurations:\n\n1. **No IPv6 prefix in `gateway`**: Windows only gives the adapter a link-local `fe80::` address, which cannot source global IPv6 traffic and fails RFC 6724 Rule 2 (prefer matching scope).\n2. **ULA (`fc00::/7`) in `gateway` without a non-ULA global IPv6 address**: Windows' default prefix policy table assigns `fc00::/7` label 13 while `::/0` has label 1 and `::ffff:0:0/96` has label 4. RFC 6724 Rule 5 (prefer matching label) runs before Rule 6 (prefer higher precedence), so IPv4 (`4 == 4`) beats global IPv6 (`13 != 1`) before precedence (`40 > 35`) is compared.\n\n### Changes\n\n- **`proxy/tun/tun_windows.go`**:\n  - When `autoSystemRoutingTable` routes all IPv6 traffic (`::/0`, or `::/1` together with `8000::/1`), IPv6 is not disabled via `DisabledComponents`, and `gateway` has no IPv6 prefix, automatically assign `3fff::1/126` (RFC 9637 documentation prefix, inside `2000::/3`, global scope, label 1) so IPv6 works and inherits the OS's existing `::/0` precedence and label.\n  - When `autoSystemRoutingTable` routes all IPv6 traffic and `gateway` contains only ULA (`fc00::/7`) IPv6 address(es), read the active `::/0` precedence and label via locale-independent parsing of `netsh interface ipv6 show prefixpolicies` and add a per-address `/128` active policy (`store=active`) while the TUN runs (best-effort, skipping pre-existing user entries), removing only Xray-added entries on `Close()` before flushing the DNS cache. Because it mirrors `::/0`'s current precedence and label onto the TUN's `/128` host address, both IPv6-preferred and user-customized IPv4-preferred hosts keep their original preference, and LAN ULA (`fc00::/7`) remains unaffected.\n- **`proxy/tun/tun_windows_test.go`**:\n  - Add unit tests for default IPv6 route detection, ULA prefix policy target selection, locale-independent prefix policy table parsing, active policy add/remove lifecycle (including preserving pre-existing entries), and RFC 9637 fallback prefix validation.\n- **`proxy/tun/README.md`**:\n  - Update IPv6 `gateway` examples from `fc00::/7` to RFC 9637 `3fff::/20` and document the Windows RFC 6724 behavior and recommendation.\n\n### Verification\n\n- `go vet ./proxy/tun/...`\n- `go test ./proxy/tun/...` (all tests pass on Windows amd64, including new `TestRoutesDefaultIPv6`, `TestULAPrefixPolicyTargets`, `TestParsePrefixPolicies`, `TestULAPrefixPolicyLifecycle`, `TestDefaultWindowsIPv6Gateway`)\n- Cross-compile verified for `windows/386`, `linux/amd64`, and `darwin/arm64` (`go build ./proxy/tun/...`)"
-    },
-    {
-     "number": 7654,
-     "title": "Bag on Linux",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-12-15T07:07:18Z",
-     "updated_at": "2026-12-15T09:44:33Z",
-     "user": "apomous",
-     "url": "https://github.com/XTLS/Xray-core/issues/7654",
-     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nReporter email: semengarewa@gmail.com\nTelegram: apomous\nPlatform: Linux\nOS Version: Fedora 45\nApp Version: 4.8.17\n\nSteps to reproduce:\nЗдравствуйте! Хочу сообщить о проблеме в Happ на Linux: ядро xray в простое занимает около 6 ядер процессора и постоянно растёт по памяти, хотя трафика почти нет.\n\n\n\nОкружение:\n\n- Fedora 45, KDE Plasma 6.8 (Wayland), ядро Linux 7.3.8\n\n- CPU Ryzen 5 5600H (12 потоков), 16 ГБ ОЗУ\n\n- Happ [4.8.17], XRAY [26.10.31], установлен в /opt/happ\n\n- Режим: TUN (sing-box: /opt/happ/bin/tun/sing-box run -c stdin, интерфейс tun0), ядро /opt/happ/bin/core/xray\n\n- Протокол/сервер: [указать]\n\n\n\nЧто происходит:\n\n- xray занимает 6–8 потоков по 60–99% каждый (в top видел до 772% CPU у процесса). Общая загрузка процессора доходит до 85–91%.\n\n- Воспроизводится в простое: без игр и загрузок, на пустом рабочем столе. Сразу после запуска было ~200% CPU, позже выросло.\n\n- Память xray растёт: 245 МБ → 1,3–1,6 ГБ примерно за 10–30 минут.\n\n- Трафик при этом почти нулевой: через tun0 около 5–10 КБ/с, на lo 0,00 МБ/с, на wlan 0,01 МБ/с, то есть это не зацикленный трафик.\n\n- Установленных TCP-соединений [550–2500](tel:550%E2%80%932500); у xray ~190 сокетов, у sing-box ~300. Соединения идут на три внешних адреса и на 127.0.0.1.\n\n- Если остановить xray (kill), загрузка CPU падает с ~91% до ~18% сразу.\n\n\n\nДиагностика:\n\n- strace -c -f на xray за 6 секунд: futex 4392, nanosleep 564, getpid / tgkill / rt_sigreturn по 2278 вызовов каждый, epoll_pwait 134. Сетевых вызовов почти нет (sendto 11, recvfrom 22, connect 3).\n\n- perf top -p: практически весь процессорный профиль приходится на несколько адресов (символов в бинарнике нет), похоже на горячий цикл, а не на обработку трафика.\n\n- Открытые файлы у xray: только pipe (конфиг через stdin), eventpoll и cpu.max из cgroup.\n\n\n\nВлияние: из-за этой нагрузки в играх появляются рывки (потоки игры ждут свободного ядра).\n\n\n\nЧто нужно: подскажите, пожалуйста, это известный баг и есть ли исправление или обход (настройки, которые стоит отключить, например sniffing/mux/логи, либо другой режим вместо TUN)? Могу прислать конфиг (без ключей), версию ядра xray и дополнительные логи, если скажете, в каком виде.\n\n\n\nСпасибо!\n\n### Reproduction Method\n\nReporter email: semengarewa@gmail.com\nTelegram: apomous\nPlatform: Linux\nOS Version: Fedora 45\nApp Version: 4.8.17\n\nSteps to reproduce:\nЗдравствуйте! Хочу сообщить о проблеме в Happ на Linux: ядро xray в простое занимает около 6 ядер процессора и постоянно растёт по памяти, хотя трафика почти нет.\n\n\n\nОкружение:\n\n- Fedora 45, KDE Plasma 6.8 (Wayland), ядро Linux 7.3.8\n\n- CPU Ryzen 5 5600H (12 потоков), 16 ГБ ОЗУ\n\n- Happ [4.8.17], XRAY [26.10.31], установлен в /opt/happ\n\n- Режим: TUN (sing-box: /opt/happ/bin/tun/sing-box run -c stdin, интерфейс tun0), ядро /opt/happ/bin/core/xray\n\n- Протокол/сервер: [указать]\n\n\n\nЧто происходит:\n\n- xray занимает 6–8 потоков по 60–99% каждый (в top видел до 772% CPU у процесса). Общая загрузка процессора доходит до 85–91%.\n\n- Воспроизводится в простое: без игр и загрузок, на пустом рабочем столе. Сразу после запуска было ~200% CPU, позже выросло.\n\n- Память xray растёт: 245 МБ → 1,3–1,6 ГБ примерно за 10–30 минут.\n\n- Трафик при этом почти нулевой: через tun0 около 5–10 КБ/с, на lo 0,00 МБ/с, на wlan 0,01 МБ/с, то есть это не зацикленный трафик.\n\n- Установленных TCP-соединений [550–2500](tel:550%E2%80%932500); у xray ~190 сокетов, у sing-box ~300. Соединения и"
-    },
-    {
-     "number": 7655,
-     "title": "TUN inbound: Routing ::/0 on Windows with ULA or no IPv6 gateway demotes IPv6 below IPv4 (RFC 6724)",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-15T08:47:24Z",
-     "updated_at": "2026-12-15T08:47:24Z",
-     "user": "AceBenX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7655",
-     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nOn a dual-stack Windows host where IPv6 is normally preferred over IPv4 under Windows' default RFC 6724 prefix policy table (`::/0` precedence 40, label 1 vs `::ffff:0:0/96` precedence 35, label 4), starting a TUN inbound with `::/0` in `autoSystemRoutingTable` causes Windows' resolver (`getaddrinfo`, .NET `[System.Net.Dns]::GetHostAddresses`, Rust `ToSocketAddrs`, etc.) to rank IPv4 addresses ahead of IPv6 addresses in two common configurations:\n\n1. **ULA IPv6 `gateway` (e.g. `fc00::1/64` or `fc00::192:168:100:1/126`, as currently shown in `proxy/tun/README.md`)**:\n   - The TUN interface owns `::/0` with metric 0, so Windows selects the TUN's ULA (`fc00::/7`) as the source address for global IPv6 destinations.\n   - In Windows' default RFC 6724 prefix policy table, `fc00::/7` has `Label = 13` (`Precedence = 3`), whereas `::/0` has `Label = 1` (`Precedence = 40`) and `::ffff:0:0/96` has `Label = 4` (`Precedence = 35`).\n   - Under RFC 6724 Section 6, **Rule 5 (Prefer matching label)** runs before **Rule 6 (Prefer higher precedence)**. IPv4 matches its own label (`4 == 4`) while global IPv6 mismatches (`13 != 1`), so Windows immediately ranks IPv4 ahead of IPv6 before comparing precedence (`40 > 35`).\n\n2. **No IPv6 prefix in `gateway` while `autoSystemRoutingTable` routes `::/0`**:\n   - Windows only gives the Wintun adapter a link-local `fe80::` address, which cannot source global IPv6 traffic and fails RFC 6724 **Rule 2 (Prefer matching scope)**, again demoting IPv6 below IPv4.\n\nAny dual-stack application that follows the OS address ordering silently switches from IPv6 to IPv4 whenever the TUN is active.\n\n### Reproduction Method\n\n1. On a dual-stack Windows host with default IPv6 prefix policies (`netsh interface ipv6 show prefixpolicies`), verify `[System.Net.Dns]::GetHostAddresses(\"example.com\")` returns IPv6 (`2606:4700:...`) before IPv4 (`172.66...` / `104.20...`) while the TUN is off.\n2. Start Xray-core with the minimal client config below (`gateway` containing a ULA IPv6 prefix, or omitting IPv6 from `gateway`, with `autoSystemRoutingTable` containing `::/0`).\n3. Run `[System.Net.Dns]::GetHostAddresses(\"example.com\")` in PowerShell.\n4. Observe that IPv4 addresses are now returned ahead of IPv6 addresses.\n\n### Client config\n\n<details><pre><code>\n{\n  \"log\": {\n    \"loglevel\": \"debug\",\n    \"dnsLog\": true\n  },\n  \"inbounds\": [\n    {\n      \"tag\": \"tun\",\n      \"protocol\": \"tun\",\n      \"settings\": {\n        \"name\": \"xray_tun\",\n        \"mtu\": 1500,\n        \"gateway\": [\n          \"192.168.100.1/30\",\n          \"fc00::192:168:100:1/126\"\n        ],\n        \"autoSystemRoutingTable\": [\n          \"0.0.0.0/0\",\n          \"::/0\"\n        ],\n        \"autoOutboundsInterface\": \"auto\"\n      }\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"tag\": \"direct\",\n      \"protocol\": \"freedom\"\n    }\n  ]\n}\n</code></pre></details>\n\n### Server config\n\n<details><pre><code>\nNot applicable: reproduces locally with a direct freedom outbound (no remote proxy server required).\n</code></pre></details>\n\n### Client log\n\n<details><pre><code>\nPS> netsh interface ipv6 show prefixpolicies\nPrecedence  Label  Prefix\n----------  -----  --------------------------------\n        50      0  ::1/128\n        40      1  ::/0\n        35      4  ::ffff:0:0/96\n        30      2  2002::/16\n         5      5  2001::/32\n         3     13  fc00::/7\n         1     11  fec0::/10\n         1     12  3ffe::/16\n         1      3  "
-    },
-    {
-     "number": 7612,
-     "title": "Refactor: Remove features folder (useless interfaces, complex registration mechanism and confusing components' init() self-registrations); Move pipe and link.go into common",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-09T00:32:40Z",
-     "updated_at": "2026-12-15T08:07:08Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7612",
-     "body": "\r\n https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7528351212 ，将「`features/` 合并进 `app/`」与「`transport/pipe` 归位至 `common/pipe`」：\r\n\r\n1. **合并 `features/` 到 `app/` 并彻底删除 `features/` 目录**\r\n   - 无循环依赖且唯一实现的包直接合并进目标包：\r\n     - `features` → `app`（`app.Feature`）\r\n     - `features/policy` → `app/policy`\r\n     - `features/stats` → `app/stats`\r\n     - `features/extension` → `app/observatory`（仅单处使用的 `ContextReceiver` 内联至 `app/router/balancing.go`）\r\n     - `features/routing/dns` → `app/router`\r\n   - 存在 Go 循环依赖的契约/适配包收拢为 `app/` 子包，保证全仓零导入环：\r\n     - `features/dns/localdns` → `app/dns/localdns`\r\n     - `features/routing/session` → `app/router/session`\r\n     - `features/dns` → `app/dns/types`（保持 `package dns`）\r\n     - `features/inbound` → `app/inbound`\r\n     - `features/outbound` → `app/outbound`\r\n     - `features/routing` → `app/routing`\r\n   - 彻底删除 `features/` 目录，全仓 `.go` 文件残留引用数为 0。\r\n\r\n2. **将 `transport/pipe` 归位至 `common/pipe`**\r\n   - 将与网络传输无关的纯内存 `MultiBuffer` 管道从 `transport/pipe` 迁至 `common/pipe` 并更新全部引用。"
     }
    ],
    "comments": [
@@ -1865,42 +1920,6 @@
      "body": "> ~这个pr真是改的憔悴了~\r\n\r\n~~重构是这样的，习惯就好，毕竟原来的代码太复杂了，总是能找到新的简化点~~\r\n\r\n目前看起来 `outbound.Handler.DialTCP/DialUDP->Internet.DialTCP/DialUDP` 这两步都是多余的，代码删掉，outbound 应该直接存 transport 的 dialer 也不用找 [protocol] 了，同理 inboundWorker 也该直接存 transport 的 Listen，不影响 Hy 什么的吧？"
     },
     {
-     "id": 7735431336,
-     "issue": 7613,
-     "issue_title": "XHTTP: Allow using a custom HTTP/2 transport",
-     "created_at": "2026-12-15T12:47:40Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7613#issuecomment-7735431336",
-     "body": "我只是重新设计了延迟的响应读取\r\nhttps://github.com/XTLS/Xray-core/tree/xhttp-delayed-respread\r\n正常情况下并发的h1 upload应当被限制在6个 这样可以避免很多性能问题 只是h1在我的清单上优先级不高 处理大量的AI PR让我太累了"
-    },
-    {
-     "id": 7735213083,
-     "issue": 7613,
-     "issue_title": "XHTTP: Allow using a custom HTTP/2 transport",
-     "created_at": "2026-12-15T12:39:23Z",
-     "user": "JkLondon",
-     "url": "https://github.com/XTLS/Xray-core/pull/7613#issuecomment-7735213083",
-     "body": "> 另外 XHTTP 那个 h1 connection pool 不是我写的，我不确定它是否有必要存在\r\n\r\nI looked into it. The H1 connection pool was originally introduced in #3412 to support pipelining. However, `UnreadedResponsesCount` is never incremented, so HTTP responses are never read. I reproduced both silent 413/500 errors and stalled uploads locally, as described in #7602.\r\n\r\nI tried replacing it with the standard `http.Transport` with keep-alives enabled for packet-up only. Works pretty well and simplifies the ALPN implementation considerably.\r\n\r\nWith the default 30 ms POST interval, throughput was practically identical even with a 100 ms response delay. The tradeoff is potentially more TCP connections and lower throughput at shorter intervals, since Go doesn't pipeline H1 requests.\r\n\r\n@Fangliding I saw [your comment on #7602](https://github.com/XTLS/Xray-core/pull/7602#issuecomment-7565924023). Are you already working on a redesign? If not, would you guys be okay with dropping the custom pool in this PR?"
-    },
-    {
-     "id": 7732869375,
-     "issue": 7656,
-     "issue_title": "TUN inbound: Preserve Windows RFC 6724 IPv6 preference when routing ::/0",
-     "created_at": "2026-12-15T11:11:16Z",
-     "user": "vincentng295",
-     "url": "https://github.com/XTLS/Xray-core/pull/7656#issuecomment-7732869375",
-     "body": "Windows' default prefix policy gives fc00::/7 label 13, while ::/0 is label 1 and IPv4 is label 4. RFC 6724 Rule 5 (matching label) is evaluated before Rule 6 (precedence), so IPv4 wins over ULA-sourced IPv6 regardless of precedence. Using a non-ULA global prefix in gateway (e.g. 3fff::/20, RFC 9637 documentation range) avoids this, since it falls in 2000::/3 and inherits label 1."
-    },
-    {
-     "id": 7730489135,
-     "issue": 7654,
-     "issue_title": "Bag on Linux",
-     "created_at": "2026-12-15T09:44:33Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/issues/7654#issuecomment-7730489135",
-     "body": "仅接受中文和英文反馈"
-    },
-    {
      "id": 7720204408,
      "issue": 7582,
      "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
@@ -1958,6 +1977,72 @@
   },
   "amnezia-vpn/amnezia-client": {
    "issues": [
+    {
+     "number": 3597,
+     "title": "Infinity connection",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-16T05:19:28Z",
+     "updated_at": "2026-12-17T12:39:10Z",
+     "user": "oncceh",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3597",
+     "body": "\nПериодически при запуске приложение бесконечно подключается к серверу. Помогает только перезапуск ПК. Ни одна настройки, ни закрытие приложения и сервиса не помогает. Полная переустановка и очистка данных амнезии так же бесполезны\n\nТакое происходит начиная с 4.8.2.3 версии\nWindows 11\n\n[AmneziaVPN_log(2).txt](https://github.com/user-attachments/files/36416605/AmneziaVPN_log.2.txt)\n[AmneziaVPN_log(1.txt](https://github.com/user-attachments/files/36416606/AmneziaVPN_log.1.txt)"
+    },
+    {
+     "number": 3008,
+     "title": "Windows: VPN does not recover after sleep after 4.8.10.0",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-08-19T04:55:34Z",
+     "updated_at": "2026-12-17T12:30:52Z",
+     "user": "Dmitriy2692",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3008",
+     "body": "Describe the bug\n\nOn Windows, after the PC wakes up from sleep, the VPN connection stops passing traffic and requires a manual reconnect in AmneziaVPN.\n\nThe same PC, network and VPN server work correctly with AmneziaVPN 4.8.10.0.\n\nI tested the following versions:\n\n4.8.10.0 — works correctly after sleep\n4.8.21.0 — connection is lost after sleep, manual reconnect required\n5.0.0.5 — same issue, manual reconnect required\n\nSo this appears to be a regression introduced somewhere after 4.8.10.0.\n\nTo reproduce\n\n1. Connect to an AmneziaWG server.\n2. Put Windows PC to sleep.\n3. Wake the PC.\n4. VPN appears connected, but traffic does not work correctly.\n5. Manually reconnect the VPN.\n6. Internet/VPN connectivity is restored.\n\nExpected behavior\n\nVPN connection should automatically recover after Windows resumes from sleep, as it does in version 4.8.10.0.\n\nEnvironment\n\nOS: Windows 10 64-bit\nProtocol: AmneziaWG\nWorking version: 4.8.10.0\nAffected versions tested: 4.8.21.0, 5.0.0.5"
+    },
+    {
+     "number": 3606,
+     "title": "fix(xray): read tun2socks stderr without nested event loop",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-17T09:56:52Z",
+     "updated_at": "2026-12-17T10:00:09Z",
+     "user": "NickVs2015",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3606",
+     "body": "## Problem\n\nThe desktop client crashes on macOS with `EXC_CRASH (SIGILL)` shortly after wake from sleep while an XRay connection is active. The crash report shows the main thread idle and a `QThread` with the same 12 frames repeated about 50 times: the `readyReadStandardError` lambda from `XrayProtocol::startTun2Socks()` → `QRemoteObjectPendingCall::waitForFinished` → `QEventLoop::exec` → `sendPostedEvents` → the same lambda again.\n\nThe handler called `readAllStandardError()` over IPC and blocked in `waitForFinished()`. Qt Remote Objects implements that wait with a nested `QEventLoop`, which delivers the next queued `readyReadStandardError` and re-enters the same handler. When tun2socks writes to stderr faster than the IPC replies come back, the nesting grows until the thread stack overflows.\n\n## Fix\n\nThe handler now reads stderr through `QRemoteObjectPendingCallWatcher`, so it returns immediately and never spins a nested event loop. Handling of the output is unchanged and runs when the reply arrives. `VpnConnection::addSitesRoutes` already uses the same approach for `flushDns`.\n"
+    },
+    {
+     "number": 3576,
+     "title": "fix(avpn-57): save files without the system document picker",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-10T09:21:34Z",
+     "updated_at": "2026-12-17T09:05:22Z",
+     "user": "NickVs2015",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3576",
+     "body": "add save file picker where com.android.documentsui not exists"
+    },
+    {
+     "number": 3598,
+     "title": "fix: stay on share page when export fails",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-16T07:43:40Z",
+     "updated_at": "2026-12-17T08:17:28Z",
+     "user": "yp-amnezia",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3598",
+     "body": ""
+    },
+    {
+     "number": 3589,
+     "title": "feat(split-tunneling): add opt-in updates for IPv4 subnet lists",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-14T14:13:11Z",
+     "updated_at": "2026-12-17T08:09:01Z",
+     "user": "PavelNikolaeW",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3589",
+     "body": "## Summary\n\nRefs #3399\n\nPeople who import a list of subnets currently have to download the file again whenever the publisher updates it. This adds one optional HTTPS source per site routing mode. Paste a URL, review the source, mode and rule count, then apply the list. Users can refresh manually. Daily refresh is off by default and runs while the app is running and that mode is enabled.\n\n```text\nHTTPS JSON → validate every row → replace the saved subscription\n                                            ↓\n                            personal rules + subscription → vpnSites(mode)\n```\n\n- A failed or invalid download keeps the last good list. ETags allow unchanged lists to return HTTP 304.\n- Updates affecting more than 25% of the previous rule count or summed IPv4 address count require manual review. The input limits are 4 MiB and 50,000 rows.\n- Unsubscribing keeps personal rules. Manual edits, import, export and settings backups stay separate from the subscription.\n- The existing connection code reads the combined list. Refreshing does not reconnect the VPN or rewrite live routes.\n\nThis first version accepts Amnezia JSON with IPv4 addresses and CIDR subnets. Deep links, domain subscriptions and OS background jobs are outside this change.\n\n## Evidence\n\n**Before** — the same file had to be imported manually after each change.\n\n**After** — a Linux test harness loaded two revisions of a [public list](https://github.com/lib4u/amnezia-tunneling-ru) over HTTPS. With an overdue check simulated on restart, the list went from 12,902 to 13,129 entries (+488, −261). An offline restart and a malformed response both preserved the last good list.\n\nCompared with manual import from `dev` at `b87c2c4`, all seven saved-list comparisons, 28 split configurations and 14 AWG/WG activation payloads matched byte for byte. The comparison covered both modes, one personal rule and removal of the subscription.\n\n- All nine subscription scenarios passed in an isolated Linux Qt Test harness, including consent, switching modes, invalid input and manual import parity.\n- The subscription and IP split-tunneling UI test targets built from a clean tree on macOS with Qt 6.11. The changed QML page was exercised earlier in an isolated development build. Mobile device testing is still needed.\n\n## Merge Danger\n\n**Reversible.** Removing a subscription drops only its saved source and rules. No migration of personal rules is required.\n\n**Scope.** A trusted publisher can change which addresses bypass the VPN. The UI asks for confirmation and warns about this. Matching the existing importer does not establish that every platform can install a large list. In a separate Linux namespace test, the existing gateway lookup failed at exclusion 126 with the full list. Android also has a known large-list issue (#2976). This PR leaves platform routing unchanged.\n\nFeedback on the review threshold and mobile behavior would be helpful.\n"
+    },
     {
      "number": 2210,
      "title": "fix(macos): fix permission error 1200 (QFile) in installer",
@@ -2034,17 +2119,6 @@
      "user": "romanio427",
      "url": "https://github.com/amnezia-vpn/amnezia-client/issues/2931",
      "body": "## Environment\n\n- Windows 11, build 26100.8655\n- AmneziaVPN 5.0.0.5\n- Xray connection using `tun2socks`\n- Kill switch and site split tunneling enabled\n\n## Problem\n\nIf `AmneziaVPN.exe` exits unexpectedly while a VPN connection is active, the privileged VPN components continue running, but a newly started desktop client cannot discover or control them.\n\nThis leaves the machine with an orphaned VPN session: the GUI reports that it is disconnected while the service, tunnel process, virtual adapter, routes, DNS configuration, and kill-switch rules may still be active.\n\n## Reproduction\n\n1. Connect to a VPN configuration that uses Xray and `tun2socks`.\n2. Let the connection reach the Connected state.\n3. Terminate or crash `AmneziaVPN.exe` without using Disconnect.\n4. Confirm that `AmneziaVPN-service.exe`, `tun2socks.exe`, and the `tun2socks Tunnel` adapter remain active.\n5. Start `AmneziaVPN.exe` again.\n\n## Actual behavior\n\n- The restarted GUI displays no active VPN connection.\n- It does not adopt or expose the existing service-owned session.\n- Disconnect cannot stop the orphaned tunnel because the new client has no corresponding `VpnProtocol` object.\n- If the orphaned tunnel later loses upstream connectivity, networking remains affected by its routes or kill-switch state.\n- Recovery requires manually restarting/cleaning the service and tunnel components, or rebooting Windows.\n\n## Expected behavior\n\nAfter the desktop GUI restarts, it should do one of the following:\n\n1. Query the service, detect the active session, restore its UI state, and allow the user to disconnect it; or\n2. Explicitly terminate and clean up an orphaned session, restoring routes, DNS, the TUN adapter, IPv6 routing, Xray, `tun2socks`, and kill-switch state.\n\nAn unexpected GUI exit should not leave the system in a state that the restarted application cannot manage.\n\n## Source-level findings\n\nThe current desktop lifecycle is split between the GUI and privileged service:\n\n- `XrayProtocol::startTun2Socks()` creates a privileged process replica and stores it only in the client-side `m_tun2socksProcess` member:\n  https://github.com/amnezia-vpn/amnezia-client/blob/dev/client/core/protocols/xrayProtocol.cpp#L168-L178\n- The service keeps the real `IpcServerProcess` in `IpcServer::m_processes`. There is no client ownership lease or removal on client disconnection:\n  https://github.com/amnezia-vpn/amnezia-client/blob/dev/ipc/ipcserver.cpp#L31-L64\n  https://github.com/amnezia-vpn/amnezia-client/blob/dev/ipc/ipcserver.h#L48-L65\n- Desktop `disconnectFromVpn()` returns after setting the UI state to Disconnected when `m_vpnProtocol` is null, without asking the service to find or clean an existing session:\n  https://github.com/amnezia-vpn/amnezia-client/blob/dev/client/vpnConnection.cpp#L537-L548\n- `restoreConnection()` is currently compiled only for Android:\n  https://github.com/amnezia-vpn/amnezia-client/blob/dev/client/vpnConnection.h#L46-L48\n  https://github.com/amnezia-vpn/amnezia-client/blob/dev/client/vpnConnection.cpp#L485-L493\n\nConsequently, the service owns the surviving resources, while the crashed GUI owned the only object that knew how to stop them.\n\n## Additional Windows cleanup finding: `Wcmsvc`\n\nThe Windows routing implementation reveals another cleanup resource that is not visible in the GUI state:\n\n- After adding more than 500 routes, `RouterWin::routeAddList()` suspends Windows Connection Manager (`Wcmsvc`):\n  https://github.com/amnezia-vpn/amnezia-client/blob/dev/service/server/router_win.cpp#L145-L148\n- `Wcmsvc` is resumed only from `RouterWin::clearSavedRoutes()` after the saved routes are deleted:\n  https://github.com/amnezia-vpn/amnezia-client/blob/dev/service/server/router_win.cpp#L152-L202\n- The implementation performs the suspension/resumption at process level through `NtSuspendProcess` / `NtResumeProcess`:\n  https://github.com/amnezia-vpn/amnezia-client/blob/dev/service/server/router_win.cpp#L383-L400\n  https://github.com/amnezia-vpn/amnezia-client/blob/"
-    },
-    {
-     "number": 3008,
-     "title": "Windows: VPN does not recover after sleep after 4.8.10.0",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-08-19T04:55:34Z",
-     "updated_at": "2026-12-16T17:01:08Z",
-     "user": "Dmitriy2692",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3008",
-     "body": "Describe the bug\n\nOn Windows, after the PC wakes up from sleep, the VPN connection stops passing traffic and requires a manual reconnect in AmneziaVPN.\n\nThe same PC, network and VPN server work correctly with AmneziaVPN 4.8.10.0.\n\nI tested the following versions:\n\n4.8.10.0 — works correctly after sleep\n4.8.21.0 — connection is lost after sleep, manual reconnect required\n5.0.0.5 — same issue, manual reconnect required\n\nSo this appears to be a regression introduced somewhere after 4.8.10.0.\n\nTo reproduce\n\n1. Connect to an AmneziaWG server.\n2. Put Windows PC to sleep.\n3. Wake the PC.\n4. VPN appears connected, but traffic does not work correctly.\n5. Manually reconnect the VPN.\n6. Internet/VPN connectivity is restored.\n\nExpected behavior\n\nVPN connection should automatically recover after Windows resumes from sleep, as it does in version 4.8.10.0.\n\nEnvironment\n\nOS: Windows 10 64-bit\nProtocol: AmneziaWG\nWorking version: 4.8.10.0\nAffected versions tested: 4.8.21.0, 5.0.0.5"
     },
     {
      "number": 3601,
@@ -2146,17 +2220,6 @@
      "body": "**Describe the bug**\nWhen the AmneziaWG `.conf` Endpoint is a hostname that resolves to **both** an A and an AAAA record, the Amnezia Linux daemon picks the AAAA result and passes the endpoint to wireguard-go's IPC layer as `<ipv6>:<port>` instead of the required `[<ipv6>]:<port>`. wireguard-go rejects the malformed string, peer creation fails with `IPC error -22`, the wireguard interface is created but never gets a peer, and the GUI sits at \"Connecting…\" indefinitely waiting for a handshake that physically cannot be sent.\n\n\n**To Reproduce**\nSteps to reproduce the behavior:\n1. Generate or import any AmneziaWG `.conf` whose `Endpoint =` is a hostname that has both A and AAAA records. (Any Firewalla DDNS qualifies, since Firewalla advertises an IPv6 SLAAC AAAA alongside the WAN IPv4 A.)\n2. On a Linux client where `getaddrinfo` returns AAAA first (default systemd-resolved behavior), click Connect.\n3. Observe: `amn0` interface is created, peer creation fails, GUI hangs in connecting state, daemon log shows the IPC error above.\n\n**Expected behavior**\nShould connect via the AAAA record without issue. \n\n**Log files**\n### Daemon log (from `journalctl -u AmneziaVPN`)\n\n```\n[DEBUG] Amnezia WireguardUtilsLinux : Configuring peer <REDACTED_PUBKEY>= via <IPV6_REDACTED>\n[DEBUG] Amnezia LinuxRouteMonitor  : Adding exclusion route for <IPV6_REDACTED>/128\n[DEBUG] Amnezia                    : Gateway 192.168.1.1 for interface enx00e04cfdba3f\n[DEBUG] Amnezia LinuxRouteMonitor  : Adding exclusion route for /999999\n[WARNING] Amnezia LinuxRouteMonitor : Invalid destination prefix\n[DEBUG] Amnezia LinuxRouteMonitor  : Netlink request failed: Numerical result out of range\n[DEBUG] Amnezia WireguardGo : ERROR: (amn0) IPC error -22: failed to set endpoint <IPV6_REDACTED>:37777: invalid ip:port \"<IPV6_REDACTED>:37777\", IPv6 addresses must be surrounded by square brackets\n[ERROR] Amnezia WireguardUtilsLinux : Peer configuration failed: Unknown error -22\n[ERROR] Amnezia Daemon              : Peer creation failed.\n[ERROR] Amnezia DaemonLocalServerConnection : Failed to activate the interface\n```\n\nThe key line is the `WireguardGo` IPC error: `failed to set endpoint <ipv6>:<port>: ..., IPv6 addresses must be surrounded by square brackets`. wireguard-go uses Go's `netip.ParseAddrPort`, which requires `[<ipv6>]:<port>` form.\n\n**Desktop (please complete the following information):**\n- AmneziaVPN client **4.8.15.4** (build `2edd7de`)\n- Ubuntu 26.04 LTS (x86_64)\n- Container: `amnezia-awg`\n- Server: Firewalla AmneziaWG (beta). Endpoint hostname is a Firewalla DDNS (`*.d.firewalla.org`) which has both an A record (WAN IPv4) and an AAAA record (Firewalla's IPv6 SLAAC).\n- System resolver: `systemd-resolved` (returns AAAA first in `resolvectl query` output)\n\n\n**Additional context**\nAdd any other context about the problem here.\n"
     },
     {
-     "number": 3598,
-     "title": "fix: stay on share page when export fails",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-16T07:43:40Z",
-     "updated_at": "2026-12-16T11:13:03Z",
-     "user": "yp-amnezia",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3598",
-     "body": ""
-    },
-    {
      "number": 3599,
      "title": "[Windows][XRay] Premium XHTTP: ping goes up to 1–2 s during downloads, proposed xmux change",
      "is_pr": false,
@@ -2166,17 +2229,6 @@
      "user": "C1nderC0ated",
      "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3599",
      "body": "**Describe the bug**\n\nOn a Premium VLESS location, UDP traffic like Discord voice gets around 0.8–2 s of delay whenever something downloads through the tunnel. When the tunnel is idle it's about 70 ms. Discord voice and UDP games lag for as long as the download runs.\n\nThe XHTTP config that the gateway hands out has `\"xmux\": {\"maxConnections\": 4}`, so all streams share a few connections: we counted 4 connections to the server when idle and 5 during a download. Changing it to `\"xmux\": {\"maxConcurrency\": 1}` (one stream per connection) helped, but only together with a Windows TCP setting. Numbers below.\n\n**To Reproduce**\n\n1. Connect to a Premium VLESS location (ours: Netherlands, XHTTP + Reality).\n2. Through the tunnel, send a UDP probe every 100 ms and record the round trip. We used STUN binding requests to 162.159.207.0:3478 (Cloudflare).\n3. While that runs, start 4 parallel downloads for about 11 s (we used `curl` on `https://fsn1-speed.hetzner.com/1GB.bin`, about 76 Mbit/s in total).\n4. Compare the round trips during the download with the idle ones.\n\nResults during the download (one run each):\n\n| xmux | Windows TCP auto-tuning | median | p90 | max |\n|---|---|---|---|---|\n| `maxConnections: 4` (as delivered) | `normal` (default) | ~800 ms | ~1000 ms | 1–2 s |\n| `maxConnections: 4` | `restricted` | ~95 ms | ~330 ms | ~700 ms |\n| `maxConcurrency: 1` | `normal` | 2109 ms | | 3031 ms |\n| `maxConcurrency: 1` | `restricted` | 87 ms | 104 ms | 253 ms |\n\nA second run of the last row gave 85 / 94 / 225 ms. No probe was lost in either run of that row, and the download speed was the same as with the delivered config.\n\nSo the biggest effect comes from auto-tuning (`netsh int tcp set global autotuninglevel=restricted`). Our guess is that it caps the receive window of xray's own connections to the server, so less download data is queued ahead of the voice packets; we didn't check where the queue is. The xmux change only helps on top of it, where it brought p90 from ~330 to ~100 ms and the max from ~700 to ~250 ms. With `maxConcurrency: 1` we saw 23–33 connections to the server instead of 4–5.\n\n**Expected behavior**\n\nVoice and games stay usable while a download runs.\n\n**Proposal**\n\n1. Ship `\"xmux\": {\"maxConcurrency\": 1}` in Premium XHTTP configs instead of `{\"maxConnections\": 4}`, or let Premium users change xmux. The client already has an xmux page (`PageProtocolXrayXmuxSettings.qml`), but Premium servers open `PageSettingsApiServerInfo`, which has no link to the protocol settings.\n2. Keep a user's xmux change when the gateway sends a fresh config. Editing the stored config works (`xmux` in `last_config`, plus `xmux_max_concurrency_min/max = 1` and `xmux_max_connections_min/max = 0`), but switching the Premium country or protocol, or a key refresh, puts `maxConnections: 4` back.\n3. Maybe mention the auto-tuning setting in the Windows docs, since it was the largest improvement here.\n4. Untested, server side: if the Premium servers use CUBIC, BBR might cut this kind of queueing for downloads. We can't try that from the client.\n\n**Desktop**\n - OS: Windows 11\n - Version: 5.1.1.10 (at the time of the measurements)\n\n`tun2socks.exe` was replaced with a patched v2.7.0 build during these tests (see #3146). We haven't repeated them with the stock one, because it crashes with Error 804 after about an hour here.\n\n**Server**\n - Amnezia Premium, Netherlands, VLESS over XHTTP + Reality"
-    },
-    {
-     "number": 3597,
-     "title": "Infinity connection",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-16T05:19:28Z",
-     "updated_at": "2026-12-16T05:20:27Z",
-     "user": "oncceh",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3597",
-     "body": "\nПериодически при запуске приложение бесконечно подключается к серверу. Помогает только перезапуск ПК. Ни одна настройки, ни закрытие приложения и сервиса не помогает. Полная переустановка и очистка данных амнезии так же бесполезны\n\nТакое происходит начиная с 4.8.2.3 версии\nWindows 11\n\n[AmneziaVPN_log(2).txt](https://github.com/user-attachments/files/36416605/AmneziaVPN_log.2.txt)\n[AmneziaVPN_log(1.txt](https://github.com/user-attachments/files/36416606/AmneziaVPN_log.1.txt)"
     },
     {
      "number": 3595,
@@ -2254,53 +2306,27 @@
      "user": "mirasfera-dotcom",
      "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3594",
      "body": "## What this fixes\n\nOn macOS, closing the main window with the red close button leaves AmneziaVPN running in the background — the VPN keeps working — but the window is only hidden. Clicking the application icon in the Dock again activates the app (the dot appears in the Dock, the app menu appears in the menu bar), yet the window does not come back. The only ways to get it back were the menu bar item \"Show AmneziaVPN\" or quitting and relaunching the app, which also disconnects the VPN.\n\n**Root cause:** the app never handles AppKit's `applicationShouldHandleReopen:hasVisibleWindows:`. `MacOSUtils::setDockClickHandler()` existed but had no callers, and `dockClickHandler` was a stub returning `FALSE`.\n\n## What changed\n\n- install `MacOSUtils::setDockClickHandler(pageController)` at startup on macOS (`client/amneziaApplication.cpp`);\n- store the controller, activate the app and raise the main window in the reopen handler (`client/platforms/macos/macosutils.mm`);\n- add forward declarations so `macosutils.h` can be included from C++.\n\n## How to test\n\n1. Launch AmneziaVPN.\n2. Close the main window with the red close button (the app stays running).\n3. Click the Dock icon (or run `open -a AmneziaVPN`) — the window should come back immediately. Before this change only the Dock dot appeared.\n\nVerified on macOS 27.2.1 (26B131), Apple Silicon, built from 5.1.1.10 sources: the window returns without restarting the process (same PID). No automated test added — this is macOS AppKit reopen-handler behaviour, checked manually.\n\nFixes #3457.\n"
-    },
-    {
-     "number": 3539,
-     "title": "fix(windows): wintun adapter lifecycle",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-11-30T06:24:45Z",
-     "updated_at": "2026-12-15T10:20:24Z",
-     "user": "yp-amnezia",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3539",
-     "body": ""
-    },
-    {
-     "number": 3593,
-     "title": "[macOS] Allow editing site split tunneling while connected, even if changes need a reconnect",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-15T10:02:05Z",
-     "updated_at": "2026-12-15T10:02:05Z",
-     "user": "SlopSurfer4444",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3593",
-     "body": "### What happens\n\nOn macOS 27.0 (Apple silicon), AmneziaVPN 5.1.1.10 with VLESS:\n\n1. Connect with site split tunneling disabled.\n2. Open Split tunneling → Site split tunneling.\n3. Try to add one IP to the Direct list. The toggle, mode selector and address field are disabled. They become editable after disconnecting.\n\n### Why this matters\n\nI needed to restore SSH access to a remote workstation over Tailscale while keeping my browser and support session online through Amnezia. Disconnecting first can cut off the very session that helps me diagnose the problem and find the right address. I had to switch to a second VPN just to edit one exception. Without a fallback, other apps could also start using the ordinary connection unexpectedly.\n\n### Suggested behavior\n\nLet users edit and validate a draft while connected. Keep the active routes unchanged until the user applies the changes. If live updates are unsafe for a particular protocol, show “Saved for next connection” and offer an explicit “Reconnect and apply” action. Keep the current connection if the user chooses to wait.\n\nRelated Linux request: #3104. On macOS even being able to prepare the list before disconnecting would solve much of the problem.\n"
-    },
-    {
-     "number": 3592,
-     "title": "All AmneziaWG protocols are blocked for Ubuntu 25 in Russia(Rostelecom provider) GHSA-xg65-3846-5w4m opened 2 minutes ago by Tusenka",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-15T08:56:23Z",
-     "updated_at": "2026-12-15T08:56:23Z",
-     "user": "Tusenka",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3592",
-     "body": "Description\nSummary\nAll AmneziaWG protocols are blocked for Ubuntu 25 in Russia(Rostelecom provider). I could use ssh for that ip freely.\n\nDetails\n1.Run AmnesiaWG Connect for any supported protocol from Ubuntu bellow, location - Russia.\n2. It show connected. The VPS ip is accessibe from Russia.\n3. Run ping google.com.\n\nexpected success.\nactual- it stacks.\nCould it be due to the improved algorithms of the VPN protocols revealing. And new laws to block it at all?\n\nProof of concept\nRun AmnesiaWG Connect for any supported protocol from Ubuntu bellow under Rostelecom provider, location - Russia, Domodedovo. It show connected. The VPS ip is accessibe from Russia.\nRun ping google.com - it stacks.\nProvider -Clodzy.com\nPRETTY_NAME=\"Ubuntu 25.10\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"25.10\"\nVERSION=\"25.10 (Questing Quokka)\"\nVERSION_CODENAME=questing\nID=ubuntu\nID_LIKE=debian\nHOME_URL=\"https://www.ubuntu.com/\"\nSUPPORT_URL=\"https://help.ubuntu.com/\"\nBUG_REPORT_URL=\"https://bugs.launchpad.net/ubuntu/\"\nPRIVACY_POLICY_URL=\"https://www.ubuntu.com/legal/terms-and-policies/privacy-policy\"\nUBUNTU_CODENAME=questing\nLOGO=ubuntu-logo\n\nImpact\nAlll users in locaiton Russia, probably due to algorithms and laws. Or it is by precisely to the concrete users/group of users, which potentially could affect all."
-    },
-    {
-     "number": 3589,
-     "title": "feat(split-tunneling): add opt-in updates for IPv4 subnet lists",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-14T14:13:11Z",
-     "updated_at": "2026-12-15T07:15:32Z",
-     "user": "PavelNikolaeW",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3589",
-     "body": "## Summary\n\nRefs #3399\n\nPeople who import a list of subnets currently have to download the file again whenever the publisher updates it. This adds one optional HTTPS source per site routing mode. Paste a URL, review the source, mode and rule count, then apply the list. Users can refresh manually. Daily refresh is off by default and runs while the app is running and that mode is enabled.\n\n```text\nHTTPS JSON → validate every row → replace the saved subscription\n                                            ↓\n                            personal rules + subscription → vpnSites(mode)\n```\n\n- A failed or invalid download keeps the last good list. ETags allow unchanged lists to return HTTP 304.\n- Updates affecting more than 25% of the previous rule count or summed IPv4 address count require manual review. The input limits are 4 MiB and 50,000 rows.\n- Unsubscribing keeps personal rules. Manual edits, import, export and settings backups stay separate from the subscription.\n- The existing connection code reads the combined list. Refreshing does not reconnect the VPN or rewrite live routes.\n\nThis first version accepts Amnezia JSON with IPv4 addresses and CIDR subnets. Deep links, domain subscriptions and OS background jobs are outside this change.\n\n## Evidence\n\n**Before** — the same file had to be imported manually after each change.\n\n**After** — a Linux test harness loaded two revisions of a [public list](https://github.com/lib4u/amnezia-tunneling-ru) over HTTPS. With an overdue check simulated on restart, the list went from 12,902 to 13,129 entries (+488, −261). An offline restart and a malformed response both preserved the last good list.\n\nCompared with manual import from `dev` at `b87c2c4`, all seven saved-list comparisons, 28 split configurations and 14 AWG/WG activation payloads matched byte for byte. The comparison covered both modes, one personal rule and removal of the subscription.\n\n- All nine subscription scenarios passed in an isolated Linux Qt Test harness, including consent, switching modes, invalid input and manual import parity.\n- The subscription and IP split-tunneling UI test targets built from a clean tree on macOS with Qt 6.11. The changed QML page was exercised earlier in an isolated development build. Mobile device testing is still needed.\n\n## Merge Danger\n\n**Reversible.** Removing a subscription drops only its saved source and rules. No migration of personal rules is required.\n\n**Scope.** A trusted publisher can change which addresses bypass the VPN. The UI asks for confirmation and warns about this. Matching the existing importer does not establish that every platform can install a large list. In a separate Linux namespace test, the existing gateway lookup failed at exclusion 126 with the full list. Android also has a known large-list issue (#2976). This PR leaves platform routing unchanged.\n\nFeedback on the review threshold and mobile behavior would be helpful.\n"
     }
    ],
    "comments": [
+    {
+     "id": 7806202562,
+     "issue": 3597,
+     "issue_title": "Infinity connection",
+     "created_at": "2026-12-17T12:39:10Z",
+     "user": "Z1chi",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3597#issuecomment-7806202562",
+     "body": "Мне даже перезапуск компа не помогает, да и на телефоне не подключается. А если подключается то нет интернета. Но мтп прокси смог поднять через настройки и тг работает на удивление, но только на пк"
+    },
+    {
+     "id": 7805993761,
+     "issue": 3008,
+     "issue_title": "Windows: VPN does not recover after sleep after 4.8.10.0",
+     "created_at": "2026-12-17T12:30:52Z",
+     "user": "buzmakov",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3008#issuecomment-7805993761",
+     "body": "Thanks, that matches Case 1: the endpoint route stayed on the unplugged adapter and the handshake looped into the tunnel. Moving the /32 to the interface that owns the default gateway should fix that one.\n\nIt would not fix Case 2, though. In the pktmon capture from 2026-10-30 the /32 was already on the right adapter, with the current gateway. The tunnel's UDP packets left that adapter with the correct source address, and nothing came back from the server. After a manual reconnect on the same adapter and gateway, the handshake completed 1.6 s after activate, and the only difference we saw on the laptop was the new source port. We have not shown why the old flow dies. Still, in the one capture we have a fresh socket was enough, so re-handshaking on a new UDP socket after an interface change looks like a useful addition to the route fix.\n\nOne more data point: on 2026-11-11 one office Wi-Fi network passed no handshakes at all. About 30 handshake initiations in 90 s from a fresh socket, after several reconnects, got no reply, although the route was correct and TCP to the server worked. When the cable came up, the same socket got a reply 0.3 s after its next initiation. So a new socket did not help there, and that case looks like the network itself (not verified).\n"
+    },
     {
      "id": 7779146118,
      "issue": 3282,
@@ -2359,6 +2385,28 @@
   },
   "apernet/hysteria": {
    "issues": [
+    {
+     "number": 1756,
+     "title": "Every server restart leaves all clients dead for 30 seconds",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-17T11:04:18Z",
+     "updated_at": "2026-12-17T11:04:18Z",
+     "user": "pikomeow",
+     "url": "https://github.com/HyNetworks/hysteria/issues/1756",
+     "body": "After the server is restarted (for example `systemctl restart`), every connected client stops working for about 30 seconds. All requests time out until the client hits its idle timeout and dials again. The docs for `quic.disableStatelessReset` say stateless resets let clients reconnect immediately after a restart, but on a restart they never work.\n\nHow to reproduce\n1. Start a server with a minimal config\n   ```yaml\n   listen: 127.0.0.1:8443\n   tls:\n     cert: cert.pem\n     key: key.pem\n   auth:\n     type: password\n     password: secret\n   ```\n2. Start a client with `socks5.listen: 127.0.0.1:1080` and check that `curl -x socks5h://127.0.0.1:1080 http://example.com` works\n3. Stop the server with SIGTERM and start it again right away\n4. Run the same curl once a second\n\nResult on v2.14.1, new server is up 0.4 s after the stop\n```\nt=  2.4s  http=000\nt=  5.4s  http=000\n...\nt= 29.6s  http=000\nt= 30.6s  http=200\nclient log  connection closed: timeout: no recent network activity\n```\n\nCause in `core/server/server.go:78`. The stateless reset key is generated randomly on every start, so after a restart the new process answers the old connection with a reset token the client has never seen, and the client drops it. Also `serverImpl.Close()` only closes the transport, which destroys connections without sending CONNECTION_CLOSE, so even a graceful shutdown tells clients nothing. The quic-go docs for `StatelessResetKey` say it exists to let peers recover from restarts of this node, which only works if the key stays the same.\n\nEither change fixes it in a local build. With the same key on both starts the client logs `received a stateless reset` and works again after 1 s. Closing client connections with `CloseWithError` in `serverImpl.Close()` gives `server shutting down` on the client and also 1 s.\n\nChecked live on v2.14.1, official hysteria-linux-amd64 binary (sha256 365d2ad2c8c3c5318930ed85f9ed2c204154af4159da327d44253f66fc200115), server and client on one Linux machine with default QUIC settings. Reproduced 3 times out of 3."
+    },
+    {
+     "number": 1755,
+     "title": "BBR: STARTUP ends on the receiver's ACK stream (app-limited check against its own BDP)",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-17T06:03:14Z",
+     "updated_at": "2026-12-17T06:03:14Z",
+     "user": "hdkhosravian",
+     "url": "https://github.com/HyNetworks/hysteria/issues/1755",
+     "body": "**Describe the bug**\n\n`core/internal/congestion/bbr/bbr_sender.go` can leave STARTUP on the receiver's own ACK stream.\n\n- `maybeAppLimited()` flags a sample as app-limited only when `bytesInFlight < getTargetCongestionWindow(1)`, i.e. below 1 × BDP. That BDP comes from the sender's own estimate.\n- While the peer is sending, this side sends only ACK/flow-control frames at a steady low rate (about 0.4 Mbit/s). That trickle fills its own tiny BDP, so the samples are not app-limited.\n- `checkIfFullBandwidthReached()` sees no growth and STARTUP ends with the estimate at the ACK rate.\n\nThe next transfer in that direction then starts in PROBE_BW at about 0.4 Mbit/s: an upload after a download, or the server's download after an upload. Under random loss plus delay variation, the loss-cut 1.25 probes regrow it slowly. In our runs it took about 30 s to reach full speed.\n\nThis looks like one cause of #1180 (\"hysteria bbr hates jitter\").\n\n**To Reproduce**\n\nTwo network namespaces over a veth pair, with netem on both ends:\n`netem delay 50ms 20ms loss 3% rate 400mbit limit 100000`\n\n`rate` keeps packets in order. The large `limit` matters: the default 1000-packet queue drops UDP on the sending host.\n\nPer run: a fresh connection, a 12 s upload, then a 12 s download (or the reverse). In about 1 in 5 runs, the direction that was idle first stayed at 2-7 Mbit/s for the whole phase. Normal runs reached 113-155 Mbit/s. At ≤ 1 % loss: 0 of 24 runs bad.\n\nWe measured with Xray-core v26.11.9, whose `bbr_sender.go` is a byte-identical copy of this repo's file (synced from v2.12.2, unchanged on master). Full details, configs and a state trace: XTLS/Xray-core#7678.\n\n**Expected behavior**\n\nSTARTUP should end only when the sender actually uses its window, not while it only acknowledges the peer's data.\n\n**Proposed fix** (XTLS/Xray-core#7679, applies here unchanged): while `!isAtFullBandwidth`, use `target = max(target, congestionWindow/2)` in `maybeAppLimited()`. It comes with a unit test that fails before the fix and passes after. Result: 0 of 35 runs bad at 3 % loss + 20 ms jitter, and no change on clean, high-RTT, pure-loss or bottleneck paths. I can open the same PR here if you want it.\n\n**Logs**\n\nNothing in normal logs. With `HYSTERIA_BBR_DEBUG=1` plus a 250 ms state line:\n```\nmode=STARTUP inflight=4615 bw=367 Kbps applim=false\nPhase: DRAIN -> PROBE_BW  bw=422 Kbps\n```\n\n**Device and Operating System**\n\nLinux x86-64 (Ubuntu 24.04 containers), lab only.\n\n**Additional context**\n\nMihomo's `transport/tuic/congestion_v2` has the same `maybeAppLimited`.\n"
+    },
     {
      "number": 1754,
      "title": "Please mark 2.8.2 as patched in GHSA-9fw6-xgg2-mq9q",
@@ -2644,28 +2692,6 @@
      "user": "dependabot[bot]",
      "url": "https://github.com/HyNetworks/hysteria/pull/1646",
      "body": "Bumps [docker/login-action](https://github.com/docker/login-action) from 4 to 4.5.2.\n<details>\n<summary>Release notes</summary>\n<p><em>Sourced from <a href=\"https://github.com/docker/login-action/releases\">docker/login-action's releases</a>.</em></p>\n<blockquote>\n<h2>v4.5.2</h2>\n<ul>\n<li>Surface Docker Hub OIDC error responses by <a href=\"https://github.com/crazy-max\"><code>@​crazy-max</code></a> in <a href=\"https://redirect.github.com/docker/login-action/pull/1058\">docker/login-action#1058</a></li>\n</ul>\n<p><strong>Full Changelog</strong>: <a href=\"https://github.com/docker/login-action/compare/v4.5.1...v4.5.2\">https://github.com/docker/login-action/compare/v4.5.1...v4.5.2</a></p>\n<h2>v4.5.1</h2>\n<ul>\n<li>Support <code>dhi.io</code> as Docker Hub OIDC registry by <a href=\"https://github.com/crazy-max\"><code>@​crazy-max</code></a> in <a href=\"https://redirect.github.com/docker/login-action/pull/1054\">docker/login-action#1054</a></li>\n</ul>\n<p><strong>Full Changelog</strong>: <a href=\"https://github.com/docker/login-action/compare/v4.5.0...v4.5.1\">https://github.com/docker/login-action/compare/v4.5.0...v4.5.1</a></p>\n<h2>v4.5.0</h2>\n<ul>\n<li><a href=\"https://github.com/docker/login-action#docker-hub\">Docker Hub OIDC</a> login support by <a href=\"https://github.com/crazy-max\"><code>@​crazy-max</code></a> in <a href=\"https://redirect.github.com/docker/login-action/pull/1048\">docker/login-action#1048</a></li>\n<li>Bump <code>@​aws-sdk/client-ecr</code> and <code>@​aws-sdk/client-ecr-public</code> to 3.1091.0 in <a href=\"https://redirect.github.com/docker/login-action/pull/1037\">docker/login-action#1037</a></li>\n<li>Bump <code>@​docker/actions-toolkit</code> from 0.92.0 to 0.94.0 in <a href=\"https://redirect.github.com/docker/login-action/pull/1044\">docker/login-action#1044</a> <a href=\"https://redirect.github.com/docker/login-action/pull/1050\">docker/login-action#1050</a></li>\n<li>Bump brace-expansion from 1.1.13 to 1.1.16 in <a href=\"https://redirect.github.com/docker/login-action/pull/1046\">docker/login-action#1046</a></li>\n<li>Bump js-yaml from 5.2.0 to 5.2.1 in <a href=\"https://redirect.github.com/docker/login-action/pull/1038\">docker/login-action#1038</a></li>\n</ul>\n<p><strong>Full Changelog</strong>: <a href=\"https://github.com/docker/login-action/compare/v4.4.0...v4.5.0\">https://github.com/docker/login-action/compare/v4.4.0...v4.5.0</a></p>\n<h2>v4.4.0</h2>\n<ul>\n<li>Skip empty <code>registry-auth</code> secret mask by <a href=\"https://github.com/crazy-max\"><code>@​crazy-max</code></a> in <a href=\"https://redirect.github.com/docker/login-action/pull/1035\">docker/login-action#1035</a></li>\n<li>Bump <code>@​aws-sdk/client-ecr</code> and <code>@​aws-sdk/client-ecr-public</code> to 3.1077.0 <a href=\"https://redirect.github.com/docker/login-action/pull/1034\">docker/login-action#1034</a></li>\n</ul>\n<p><strong>Full Changelog</strong>: <a href=\"https://github.com/docker/login-action/compare/v4.3.0...v4.4.0\">https://github.com/docker/login-action/compare/v4.3.0...v4.4.0</a></p>\n<h2>v4.3.0</h2>\n<ul>\n<li>Preserve names in esbuild bundle by <a href=\"https://github.com/crazy-max\"><code>@​crazy-max</code></a> in <a href=\"https://redirect.github.com/docker/login-action/pull/1022\">docker/login-action#1022</a></li>\n<li>Bump <code>@​aws-sdk/client-ecr</code> and <code>@​aws-sdk/client-ecr-public</code> to 3.1076.0 <a href=\"https://redirect.github.com/docker/login-action/pull/999\">docker/login-action#999</a> <a href=\"https://redirect.github.com/docker/login-action/pull/1030\">docker/login-action#1030</a></li>\n<li>Bump <code>@​docker/actions-toolkit</code> from 0.90.0 to 0.92.0 in <a href=\"https://redirect.github.com/docker/login-action/pull/1004\">docker/login-action#1004</a> <a href=\"https://redirect.github.com/docker/login-action/pull/1027\">docker/login-action#1027</a></li>\n<li>Bump <code>@​sigstore/core</code> from 3.1.0 to 3.2.1 in <a href=\"https://redirect.github.com/docker/login-action/pull/1023\">docker/login-action#1023</a></li>\n<li>Bump <c"
-    },
-    {
-     "number": 1750,
-     "title": "fix(outbounds): fall back between IPv4 and IPv6 with fast open in auto mode",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-15T12:31:41Z",
-     "updated_at": "2026-12-15T12:46:30Z",
-     "user": "AGNDM",
-     "url": "https://github.com/HyNetworks/hysteria/pull/1750",
-     "body": "Fixes #1308\n\n## Problem\n\nIn `auto` mode the direct outbound resolves both an IPv4 and an IPv6 address and races the two dials (`dualStackDialTCP`), keeping whichever connects first. With `fastOpen: true`, `fastOpenDialer.Dial` does not connect at all: it returns a `fastOpenConn` at once and defers the real dial to the first `Write`, so the SYN can carry the data. Both \"dials\" therefore succeed instantly and the race picks a family at random.\n\nOn a host without working IPv6 (or IPv4), about half of the connections fail on the first write with `network is unreachable`, and nothing falls back to the other family.\n\n## Fix\n\n- `fastOpenConn` now holds a list of targets (`fastOpenTarget`: dialer, network, address) and tries them in order on the first `Write`, using the first that connects. If all fail, it returns the last error.\n- `DirectOutbound` keeps the IPv4 and IPv6 fast open dialers. In `dualStackDialTCP`, when fast open is on, it returns one `fastOpenConn` with IPv4 first, then IPv6, instead of racing.\n- Single-family modes and non-fast-open dials are unchanged.\n\nThe targets are tried one after another, not raced: the first write's data goes out with the SYN, so racing would deliver it to the server twice.\n\nTrade-off: if IPv4 is blackholed (packets dropped, rather than rejected right away), the first write waits for the IPv4 dial to time out before it tries IPv6. Unreachable networks and refused connections fail at once, so the common case in #1308 falls back right away. The success path adds no round trip.\n\n## Tests\n\nNew `extras/outbounds/ob_direct_tcp_test.go`:\n\n- `TestDirectOutboundTCPDualStackFallback`: with and without fast open, a target whose IPv4 or IPv6 address is the only one listening (127.0.0.1 / ::1), 20 connections each. With fast open, the \"only IPv4 reachable\" case fails on master (`dial tcp6 [::1]: connect: connection refused`) and passes with this change.\n- `TestDirectOutboundTCPDualStackBothFail`: with fast open and nothing listening, the first `Write` returns an error and `Read` then returns `net.ErrClosed`.\n\nRan locally: the format check (`hyperbole.py format-check`), `go test ./...` in core, extras and app, plus `go vet` and `go test -race` on `extras/outbounds`.\n"
-    },
-    {
-     "number": 1308,
-     "title": "开启fastOpen后在ipv4 only的环境下，域名解析只会返回ipv6地址，mode auto没有生效",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2025-02-05T06:01:32Z",
-     "updated_at": "2026-12-15T12:34:38Z",
-     "user": "pretiers",
-     "url": "https://github.com/HyNetworks/hysteria/issues/1308",
-     "body": "**描述问题**\n\n当ipv4 only的机器在outbound `type: direct`里`fastOpen`的值设置为`true` 而且此时`mode`为`auto`时，proxy将不会正常工作\n\n观察日志看出，发现解析出的域名是ipv6地址，并没有ipv4地址，可我只有ipv4地址，**此时会提示网络不可达**\n\n```\n2025-02-05T13:32:17+08:00       INFO    server mode\n2025-02-05T13:32:17+08:00       INFO    traffic stats server up and running     {\"listen\": \"127.0.0.1:48336\"}\n2025-02-05T13:32:17+08:00       INFO    server up and running   {\"listen\": \":45458\"}\n2025-02-05T13:32:17+08:00       INFO    masquerade HTTPS server up and running  {\"listen\": \":45458\"}\n2025-02-05T13:35:15+08:00       INFO    client connected        {\"addr\": \"1.2.3.4:44095\", \"id\": \"user\", \"tx\": 27500000}\n2025-02-05T13:35:15+08:00       WARN    TCP error       {\"addr\": \"1.2.3.4:44095\", \"id\": \"user\", \"reqAddr\": \"www.google.com:443\", \"error\": \"dial tcp6 [2404:6800:4012:7::2004]:443: connect: network is unreachable\"}\n2025-02-05T13:35:15+08:00       WARN    TCP error       {\"addr\": \"1.2.3.4:44095\", \"id\": \"user\", \"reqAddr\": \"api.hy2.io:443\", \"error\": \"dial tcp6 [2606:4700:3037::ac43:d0f6]:443: connect: network is unreachable\"}\n```\n\n\n**如何复现**\n\n\noutbound配置如下就会触发这个bug\n\n```\noutbounds:\n  - name: hihy\n    type: direct\n    direct:\n      mode: auto\n      fastOpen: true\n  - name: v4_only\n    type: direct\n    direct:\n      mode: 4\n      fastOpen: true\n  - name: v6_only\n    type: direct\n    direct:\n      mode: 6\n      fastOpen: true\n```\n\n\n将\n```\n  - name: hihy\n    type: direct\n    direct:\n      mode: auto\n      fastOpen: true\n```\n\nmode修改成`46` ipv4优先，此时不会出错:\n```\n  - name: hihy\n    type: direct\n    direct:\n      mode: 46\n      fastOpen: true\n```\n\n**或者关闭fastOpen后域名,`auto`将成功返回ipv4地址，也不会出错**\n\n```\n  - name: hihy\n    type: direct\n    direct:\n      mode: auto\n      fastOpen: false\n```\n\n\n虽然由上的实验，不应该是其他配置的问题，姑且放上完整server config 以及 client config\n```\nlisten: :45458\nauth:\n  type: password\n  password: b3407d35-8359-4cc3-9d30-ed5f9fcecd44\nquic:\n  initStreamReceiveWindow: 10560000\n  maxStreamReceiveWindow: 15840000\n  initConnReceiveWindow: 26400000\n  maxConnReceiveWindow: 39600000\n  maxIdleTimeout: 30s\n  maxIncomingStreams: 1024\n  disablePathMTUDiscovery: false\nbandwidth:\n  up: 220mbps\n  down: 55mbps\nacl:\n  file: /etc/hihy/acl/acl.txt\nmasquerade:\n  type: string\n  string:\n    content: HelloWorld\n    headers:\n      content-type: text/plain\n      custom-stuff: HelloWorld\n    statusCode: 200\n  listenHTTPS: :45458\nspeedTest: true\ntls:\n  cert: /etc/hihy/cert/helloworld.com.crt\n  key: /etc/hihy/cert/helloworld.com.key\n  sniGuard: strict\noutbounds:\n  - name: hihy\n    type: direct\n    direct:\n      mode: auto\n      fastOpen: true\n  - name: v4_only\n    type: direct\n    direct:\n      mode: 4\n      fastOpen: true\n  - name: v6_only\n    type: direct\n    direct:\n      mode: 6\n      fastOpen: true\ntrafficStats:\n  listen: 127.0.0.1:48336\n  secret: b3407d35-8359-4cc3-9d30-ed5f9fcecd44\n\n```\n\n```\nserver: hysteria2://b3407d35-8359-4cc3-9d30-ed5f9fcecd44@8.9.10.11:45458,47000-48000/\ntls:\n  sni: helloworld.com\n  insecure: true\ntransport:\n  type: udp\n  udp:\n    hopInterval: 120s\nquic:\n  initStreamReceiveWindow: 10560000\n  initConnReceiveWindow: 26400000\n  maxConnReceiveWindow: 39600000\n  maxStreamReceiveWindow: 15840000\n  keepAlivePeriod: 60s\nbandwidth:\n  down: 220mbps\n  up: 55mbps\nfastOpen: true\nlazy: true\nsocks5:\n  listen: 127.0.0.1:20808\n\n```\n\n**预期行为**\n\n希望开启`fastOpen`后`mode: auto`可以正常工作\n\n**日志**\n```\nlocalhost:~# hihy 14\n-> 14) 查看实时日志 \n2025-02-05T13:32:17+08:00       INFO    server mode\n2025-02-05T13:32:17+08:00       INFO    traffic stats server up and running     {\"listen\": \"127.0.0.1:48336\"}\n2025-02-05T13:32:17+08:00       INFO    server up and running   {\"listen\": \":45458\"}\n2025-02-05T13:32:17+08:00       INFO    masquerade HTTPS server up and running  {\"listen\": \":45458\"}\n2025-02-05T13:35:15+08:00       INFO    client connected        {\"addr\": \"1.2.3.4:44095\", \"id\": \"user\", \"tx\": 27500000}\n2025-02-05T13:35:15+08:00       WARN    TCP error       {\"addr\": \"1.2.3.4:44095\", \"id\": \"user\", \"reqAddr\": \"www.google.com:443\", \"error\": \"dial tcp6 [2404:6800:4012:7:"
     }
    ],
    "comments": [
@@ -2686,15 +2712,6 @@
      "user": "dependabot[bot]",
      "url": "https://github.com/HyNetworks/hysteria/pull/1707#issuecomment-7748574869",
      "body": "OK, I won't notify you again about this release, but will get in touch when a new version is available. If you'd rather skip all updates until the next major or minor version, let me know by commenting `@dependabot ignore this major version` or `@dependabot ignore this minor version`. You can also ignore all major, minor, or patch releases for a dependency by adding an [`ignore` condition](https://docs.github.com/en/code-security/supply-chain-security/configuration-options-for-dependency-updates#ignore) with the desired `update_types` to your config file.\n\nIf you change your mind, just re-open this PR and I'll resolve any conflicts on it."
-    },
-    {
-     "id": 7735086569,
-     "issue": 1308,
-     "issue_title": "开启fastOpen后在ipv4 only的环境下，域名解析只会返回ipv6地址，mode auto没有生效",
-     "created_at": "2026-12-15T12:34:38Z",
-     "user": "AGNDM",
-     "url": "https://github.com/HyNetworks/hysteria/issues/1308#issuecomment-7735086569",
-     "body": "I'm working on a fix for this: #1750 (draft for now).\n\nWith fastOpen enabled, the dial is deferred to the first write, so in auto mode the IPv4/IPv6 race always \"succeeds\" at once and picks a family at random. On hosts without working IPv6, about half of the connections then fail. The fix tries IPv4 first, then IPv6, on that first write instead.\n\nI saw this is already assigned. Happy to adjust or close it if there's another fix in the works.\n"
     }
    ]
   }

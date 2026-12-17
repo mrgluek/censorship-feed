@@ -1,6 +1,6 @@
 {
- "generated_at": "2026-12-17T00:03:39Z",
- "since": "2026-12-15T00:03:39Z",
+ "generated_at": "2026-12-17T05:50:58Z",
+ "since": "2026-12-15T05:50:58Z",
  "repos": {
   "net4people/bbs": {
    "issues": [
@@ -29,19 +29,7 @@
    ]
   },
   "yggdrasil-network/yggdrasil-go": {
-   "issues": [
-    {
-     "number": 1427,
-     "title": "Phasing out 300::/8 subnets",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-15T03:17:48Z",
-     "updated_at": "2026-12-15T03:17:48Z",
-     "user": "Saiv46",
-     "url": "https://github.com/yggdrasil-network/yggdrasil-go/issues/1427",
-     "body": "Related: #33, #779, #1420\n\nRelatively recently there has been a demonstrative birthday attack of when services on 300::/8 subnets have been hijacked and redirected to a web server with unpleasant imagery and a message to bruteforce \"stronger\" keys.\n\nAnd considering how many newcomers could use that prefix without understanding its risks, and future breaking changes due to PQ crypto, I suggest getting rid of that functionality just like with CKR in #781, as it's out of scope of the project anyway."
-    }
-   ],
+   "issues": [],
    "comments": []
   },
   "PurpleI2P/i2pd": {
@@ -87,6 +75,61 @@
   },
   "XTLS/Xray-core": {
    "issues": [
+    {
+     "number": 7532,
+     "title": "transport/internet/finalmask/turn: relay UDP through a TURN allocation",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-11-30T10:50:42Z",
+     "updated_at": "2026-12-17T04:40:57Z",
+     "user": "n-yarvex",
+     "url": "https://github.com/XTLS/Xray-core/pull/7532",
+     "body": "TURN as a UDP mask instead of a freedom setting, as suggested in the comments: one allocation per outbound, shared by every UDP session.\n\n```json\n\"streamSettings\": {\n  \"finalmask\": {\n    \"udp\": [\n      {\"type\": \"turn\", \"settings\": {\"servers\": [{\"server\": \"turn.example.com:3478\", \"username\": \"user\", \"password\": \"pass\"}]}}\n    ]\n  }\n}\n```\n\n- every entry in `servers` carries its own `server` / `username` / `password`; entries are tried in order\n- the relay socket is opened through the stream dialer, so sockopt, domainStrategy on the server name and dialerProxy keep working; the mask has to be the first entry of `finalmask.udp`\n- permissions are created on first use, refreshed in batches, idle peers dropped\n- channel bind after a few packets, Send/Data indications as fallback\n- 401/438 handled, `timeout` / `lifetime` / `idle` honoured; the allocation is released after `idle` without sessions\n- rebased onto current main and adapted to the new ctx / `MaskDialer` architecture; the allocation lifetime follows the outbound owner context\n\nNot done: TURN over TCP/TLS, server side, dual-stack relay (RFC 6156). Credentials are yours; there is no default or public server anywhere in the code.\n\nTested against pion/turn and coturn (loopback relay, 8 round trips, channel binding), `go build ./...`, `go vet` on the touched packages, `vformat` / `vprotogen` checks, and a real xray with a dokodemo inbound and a freedom outbound going through the mask. `pion/turn` is only used by the tests.\n"
+    },
+    {
+     "number": 7667,
+     "title": "Inbuild DNS Server can't set as wiki:\"8.8.8.8:53\"",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-16T04:58:00Z",
+     "updated_at": "2026-12-17T04:30:28Z",
+     "user": "YuChow9527",
+     "url": "https://github.com/XTLS/Xray-core/issues/7667",
+     "body": "````\n  \"dns\": {\n    \"tag\": \"DNS_Server\",\n    \"queryStrategy\": \"UseIPv4\",\n    \"disableCache\": false,\n    \"enableParallelQuery\": true,\n    \"skipFallback\": false,\n    \"servers\": [\n      \"8.8.8.8:53\",\n      \"https://8.8.8.8/dns-query\"\n]\n````\n`Failed to start: main: failed to create server > app/dns: failed to create client > app/dns: failed to create nameserver > parse \"8.8.8.8:53\": first path segment in URL cannot contain colon`\nAnd if edit 53 to 5353,xray will auto add 53 to the tail,like 5353:53\n\n<img width=\"721\" height=\"688\" alt=\"image\" src=\"https://github.com/user-attachments/assets/c2259f8a-0b80-4a55-8153-cbbe7bb313bd\" />\n"
+    },
+    {
+     "number": 7659,
+     "title": "XHTTP: h2 records on the wire compared to Chrome, WINDOW_UPDATE on every read and 8 KiB DATA",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-15T13:33:14Z",
+     "updated_at": "2026-12-17T02:45:46Z",
+     "user": "4RH1T3CT0R7",
+     "url": "https://github.com/XTLS/Xray-core/issues/7659",
+     "body": "compared TLS record sizes of XHTTP with real Chrome 159 over h2. all of this is visible from outside, without decrypting\n\nthe biggest difference is what the client sends during a download. for a 30 MB file chrome sends 20 records in total, xhttp about 3800, nearly all 43 bytes, one for every 8 KiB received. decrypted them, it's a pair of WINDOW_UPDATE each time. go sends one as soon as 4 KiB are read (inflowMinRefresh), chrome waits until half of the window is used\n\nthe other one is the known 8k problem. in stream modes the records are 8218 (8192 + 9 + 17), while chrome uploads in 16401 and cloudflare, google and nginx send 16401 too. packet-up uploads are already fine\n\ni can do the first one in the h2 client after #7613, together with the chromium settings. for the second i have the small patch from #7096 that joins buffers for xhttp. uploads become 16401, downloads only partly. it was closed as an optimization back then, would you take it for this?\n\n<details><summary>numbers</summary>\n\n```\nmain ea4ba94d, VLESS + TLS on linux, 50 ms RTT between client and server\nchrome for testing 159 goes to the site directly\nsizes are the most common record, share of bytes in brackets\n\ndownload 30.8 MB from nodejs.org    client records   server records\nchrome                              20               16401 (97%)\nxhttp stream-one                    3769             8218 (77%)\nxhttp packet-up                     3788             8218 (78%)\n\nupload 20 MB                        client records\nchrome, to a local go h2 server     16401 (97%)\nxhttp stream-one                    8218 (96%)\nxhttp packet-up                     16401 (97%)\n\nnot h2, same runs                   download         upload\nREALITY + Vision, switched          16401 (98%)      16401 (100%)\nTLS without Vision                  8209 (58%)       8209 (100%)\nWebSocket                           4103 (50%)       4121 (100%)\n```\n\n</details>\n"
+    },
+    {
+     "number": 7677,
+     "title": "Freedom: Propagate request EOF to TCP destinations",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-17T02:32:16Z",
+     "updated_at": "2026-12-17T02:32:16Z",
+     "user": "gangz1o",
+     "url": "https://github.com/XTLS/Xray-core/pull/7677",
+     "body": "## Problem\n\nAn origin that reads a request through EOF before sending its reply can lose the reply when reached via Freedom. The uplink copy finishes, but the destination TCP socket stays open for writing until the whole connection is closed. At that point the response path has already gone away.\n\nThis reproduces the missing FIN described in #5743 and the EOF-dependent request/response pattern in #7573. For comparison, #5917 covers the other direction of half-close handling in a tunnel inbound. This patch only changes the Freedom outbound.\n\n## Change\n\nAfter a successful uplink copy, unwrap the stats wrapper and call `CloseWrite` on a concrete TCP connection. Leave the read side open for the reply and retain the existing inactivity timers and final close. Copy errors, UDP and other connection types keep their existing paths.\n\n## Verification\n\n`TestTCPRequestEOFAllowsResponse` runs the real Freedom handler against a loopback TCP listener. The listener reads through EOF, checks the request, and only then writes the expected reply. With the test alone on 88227214 the handler returned `context canceled` and the test failed. With the change, the test passed 20 consecutive runs.\n\nTested on darwin/arm64 with Go 1.27.5:\n\n```sh\ngo test ./proxy/freedom -run '^TestTCPRequestEOFAllowsResponse$' -count=20\ngo test ./proxy/freedom -count=1\ngo test -race ./proxy/freedom -count=1\n```\n\nOpenAI Codex (GPT-6) assisted with investigation, implementation and tests. The submitting maintainer of this branch reviewed the full diff, verified the results and will handle review feedback.\n"
+    },
+    {
+     "number": 7528,
+     "title": "TUN: add an optional flow admission hook",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-11-30T07:23:19Z",
+     "updated_at": "2026-12-17T02:08:40Z",
+     "user": "yiguodev",
+     "url": "https://github.com/XTLS/Xray-core/pull/7528",
+     "body": "## Summary\n\nLet embedders attach an optional per-instance flow admission callback on `*tun.Handler` via `SetFlowAdmission(admit)` (pass `nil` to clear), so callers using `core.New(config)` can locate TUN handlers through `server.Inbound` and mount the hook before `server.Start()`.\n\n```text\nnew TCP/UDP flow → Handler.HandleConnection → admit(source, destination) → DispatchLink on allow / close on deny\n```\n\n- **Stateless callback, per new flow (`proxy/tun/handler.go`):** Xray-core does not cache decisions or store any allowlist. Every new TCP connection or UDP flow invokes `admit(source, destination)` directly at the start of `Handler.HandleConnection` (in each flow's own goroutine, before `DispatchLink`), leaving `proxy/tun/stack.go` and established-flow packet paths untouched.\n- **Scoped to each TUN handler instance (`proxy/tun/handler.go`):** Stored as `flowAdmission atomic.Pointer[FlowAdmission]` on `tun.Handler` (nil by default, lock-free reads, safe to set/clear concurrently). With `Instance.Inbound` and `AlwaysOnInboundHandler.Proxy` exported, embedders can attach the hook between `core.New(config)` and `server.Start()` with zero global state and zero `context.Context` plumbing:\n  ```go\n  server, err := core.New(config)\n  for _, h := range server.Inbound.ListHandlers(ctx) {\n      if th, ok := h.Proxy.(*tun.Handler); ok {\n          th.SetFlowAdmission(admit)\n      }\n  }\n  err = server.Start()\n  ```\n- **Tradeoff:** Rejected TCP connections are closed immediately after the stack accepts the handshake rather than dropped on `SYN`, while still preventing routing/DNS bypass and ensuring zero outbound traffic or exit-IP leakage.\n\nRelated discussion: #7433.\n\n## Evidence\n\n- `TestHandlerFlowAdmission` in `proxy/tun/handler_test.go` verifies default pass-through, per-flow callback invocation without caching, deny/allow behavior, per-handler instance isolation, and clearing with `SetFlowAdmission(nil)`.\n- Passed `go vet ./proxy/tun/...` and `go test -race -v ./proxy/tun/...`.\n- Cross-compilation of `./proxy/tun` passed for `android/arm64`, `linux/amd64`, `darwin/arm64`, and `windows/amd64`.\n\n## Merge Danger\n\n**Door:** Two-way. Embedders can omit `SetFlowAdmission` (or pass `nil`) to keep default behavior.\n\n**Blast radius:** Opt-in TUN inbound flow entry only (`proxy/tun/handler.go`). When unset, overhead is a single atomic pointer load per new flow."
+    },
     {
      "number": 7648,
      "title": "Linux: download hangs until connIdle when the target resets the connection",
@@ -209,17 +252,6 @@
      "body": "XHTTP sends the TLS hello of chrome and then speaks h2 like go. now with a chrome fingerprint it has chromium's SETTINGS, windows, priority and order of headers, checked against chrome 159. what h2Params sets still wins. it also gives the windows back like chromium, at half of them and not on every read, and that part is visible from outside: for a 30 MB download the client sends 27 records instead of 3775, chrome sends 20\n\nchromium's connection window is only 15 MiB, so a few downloads that nobody reads could block the rest. the connection window is given back when data arrives and not when it's read, there's a test for it. with 150 ms RTT one stream goes from 27 to 21 MB/s, eight from about 50 to 80-120. accept-encoding stays gzip, chrome also has br and zstd, but go can't unpack those. this sits on top of #7613, only the last commit is new, i'll rebase once it's merged\n"
     },
     {
-     "number": 7659,
-     "title": "XHTTP: h2 records on the wire compared to Chrome, WINDOW_UPDATE on every read and 8 KiB DATA",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-15T13:33:14Z",
-     "updated_at": "2026-12-16T18:42:51Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/issues/7659",
-     "body": "compared TLS record sizes of XHTTP with real Chrome 159 over h2. all of this is visible from outside, without decrypting\n\nthe biggest difference is what the client sends during a download. for a 30 MB file chrome sends 20 records in total, xhttp about 3800, nearly all 43 bytes, one for every 8 KiB received. decrypted them, it's a pair of WINDOW_UPDATE each time. go sends one as soon as 4 KiB are read (inflowMinRefresh), chrome waits until half of the window is used\n\nthe other one is the known 8k problem. in stream modes the records are 8218 (8192 + 9 + 17), while chrome uploads in 16401 and cloudflare, google and nginx send 16401 too. packet-up uploads are already fine\n\ni can do the first one in the h2 client after #7613, together with the chromium settings. for the second i have the small patch from #7096 that joins buffers for xhttp. uploads become 16401, downloads only partly. it was closed as an optimization back then, would you take it for this?\n\n<details><summary>numbers</summary>\n\n```\nmain ea4ba94d, VLESS + TLS on linux, 50 ms RTT between client and server\nchrome for testing 159 goes to the site directly\nsizes are the most common record, share of bytes in brackets\n\ndownload 30.8 MB from nodejs.org    client records   server records\nchrome                              20               16401 (97%)\nxhttp stream-one                    3769             8218 (77%)\nxhttp packet-up                     3788             8218 (78%)\n\nupload 20 MB                        client records\nchrome, to a local go h2 server     16401 (97%)\nxhttp stream-one                    8218 (96%)\nxhttp packet-up                     16401 (97%)\n\nnot h2, same runs                   download         upload\nREALITY + Vision, switched          16401 (98%)      16401 (100%)\nTLS without Vision                  8209 (58%)       8209 (100%)\nWebSocket                           4103 (50%)       4121 (100%)\n```\n\n</details>\n"
-    },
-    {
      "number": 7672,
      "title": "DNS: Keep the usable answer when one address family fails",
      "is_pr": true,
@@ -308,28 +340,6 @@
      "body": "https://github.com/XTLS/Xray-core/pull/7364#issuecomment-7190558980\r\n\r\n## 改动摘要\r\n\r\n传输层监听与入站 Worker 的两项修改：\r\n\r\n1. **打通 `ConnHandler(ctx, conn)` 连接上下文透传与取消关闭闭环**\r\n   - 将 `internet.ConnHandler` 从 `func(stat.Connection)` 升级为 `func(ctx context.Context, conn stat.Connection)`，覆盖全部 9 个传输层 Listener（`tcp`、`websocket`、`httpupgrade`、`splithttp`、`grpc`、`hysteria`、`kcp`、`masque`、`xdrive`）。\r\n   - 通过 `context.AfterFunc` 将上游 `ctx` 取消桥接到 `conn.Close()`，实现取消即关闭闭环。\r\n   - Hysteria 认证用户 `*protocol.MemoryUser` 改由 `ctx` 透传（`hysteria.ContextWithUser` / `UserFromContext`），并通过极小 `ListenerContext(ctx)` 钩子解耦 `worker.go` 对 `proxy/hysteria` 的直接依赖。\r\n   - REALITY 握手接通 `ctx` 取消（`reality.Server(ctx, ...)` 以及供 XHTTP/gRPC 复用的 `reality.NewListener`）。\r\n   - `proxy/` 中的 `TimeoutOnly` 分支改为 `context.WithCancel(context.WithoutCancel(ctx))`，断开取消链的同时保留父上下文数据。\r\n   - 在 `transport/internet/dialer.go` 中保留 `dialerProxy` 追加 `outbounds` 前的 `slices.Clone` 隔离修复，并附回归单测 `TestRedirectOutboundsIsolation`。\r\n\r\n2. **统一 `transport/internet` 流/包监听与单一 `inboundWorker`**\r\n   - 将 `ListenStream`（`transport/internet/stream_hub.go`）、`ListenPacket`（`transport/internet/packet_hub*.go`）、`ListenPacketSessions`（`transport/internet/packet_session.go`）与 `OriginalDestination`（`transport/internet/origdest*.go`）统一收口到 `transport/internet`。\r\n   - 将 `app/proxyman/inbound/worker.go` 中割裂的 `tcpWorker`、`udpWorker`、`dsWorker` 合并为单一 `inboundWorker`（约 184 行），消除 `app/proxyman/inbound` 对 `transport/internet/tcp` 和 `transport/internet/udp` 的依赖（以及 `kcp` 对 `udp` 的依赖）。\r\n"
     },
     {
-     "number": 7532,
-     "title": "transport/internet/finalmask/turn: relay UDP through a TURN allocation",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-11-30T10:50:42Z",
-     "updated_at": "2026-12-16T13:48:56Z",
-     "user": "n-yarvex",
-     "url": "https://github.com/XTLS/Xray-core/pull/7532",
-     "body": "TURN as a UDP mask instead of a freedom setting, as suggested in the comments: at most one allocation per outbound, shared by every UDP session.\n\n```json\n\"streamSettings\": {\n  \"finalmask\": {\n    \"udp\": [\n      {\"type\": \"turn\", \"settings\": {\"servers\": [\"turn.example.com:3478\"], \"username\": \"user\", \"password\": \"pass\"}}\n    ]\n  }\n}\n```\n\n- the relay socket is opened by the stream dialer, so sockopt, domainStrategy on the server name and dialerProxy keep working; the mask has to be the first entry of `finalmask.udp`\n- permissions are created on first use, refreshed in batches, idle peers dropped\n- channel bind after a few packets, Send/Data indications as fallback\n- 401/438 handled, servers tried in order, `timeout` / `lifetime` / `idle` honoured\n- the allocation is released after `idle` without sessions\n\nNot done: TURN over TCP/TLS, server side, dual-stack relay (RFC 6156). Credentials are yours; there is no default or public server anywhere in the code.\n\nTested against pion/turn and coturn (loopback relay, 8 round trips, channel binding), `go build ./...`, `go vet` on the touched packages, and a real xray with a dokodemo inbound and a freedom outbound going through the mask. `pion/turn` is only used by the tests.\n"
-    },
-    {
-     "number": 7528,
-     "title": "TUN: add an optional flow admission hook",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-11-30T07:23:19Z",
-     "updated_at": "2026-12-16T13:47:04Z",
-     "user": "yiguodev",
-     "url": "https://github.com/XTLS/Xray-core/pull/7528",
-     "body": "## Summary\n\nLet embedders attach an optional per-instance flow admission callback on `*tun.Handler` via `SetFlowAdmission(admit)` (pass `nil` to clear), and expose `Instance.InboundManager()` (matching `OutboundManager()`) so callers using `core.New(config)` can locate TUN handlers and mount the hook before `server.Start()`.\n\n```text\nnew TCP/UDP flow → Handler.HandleConnection → admit(source, destination) → DispatchLink on allow / close on deny\n```\n\n- **Stateless callback, per new flow (`proxy/tun/handler.go`):** Xray-core does not cache decisions or store any allowlist. Every new TCP connection or UDP flow invokes `admit(source, destination)` directly at the start of `Handler.HandleConnection` (in each flow's own goroutine, before `DispatchLink`), leaving `proxy/tun/stack.go` and established-flow packet paths untouched.\n- **Scoped to each TUN handler instance (`proxy/tun/handler.go`, `core/xray.go`):** Stored as `flowAdmission atomic.Pointer[FlowAdmission]` on `tun.Handler` (nil by default, lock-free reads, safe to set/clear concurrently). `core.Instance.InboundManager()` lets embedders attach the hook between `core.New(config)` and `server.Start()` with zero global state and zero `context.Context` plumbing:\n  ```go\n  server, err := core.New(config)\n  for _, h := range server.InboundManager().ListHandlers(ctx) {\n      if th, ok := h.GetInbound().(*tun.Handler); ok {\n          th.SetFlowAdmission(admit)\n      }\n  }\n  err = server.Start()\n  ```\n- **Tradeoff:** Rejected TCP connections are closed immediately after the stack accepts the handshake rather than dropped on `SYN`, while still preventing routing/DNS bypass and ensuring zero outbound traffic or exit-IP leakage.\n\nRelated discussion: #7433.\n\n## Evidence\n\n- `TestHandlerFlowAdmission` in `proxy/tun/handler_test.go` verifies default pass-through, per-flow callback invocation without caching, deny/allow behavior, per-handler instance isolation, and clearing with `SetFlowAdmission(nil)`.\n- `TestXrayInboundManagerExposesTunHandler` in `core/xray_test.go` verifies retrieving `*tun.Handler` via `Instance.InboundManager()` before `Start()`.\n- Passed `go vet ./proxy/tun/... ./core/...` and `go test -race -v ./proxy/tun/... ./core/...`.\n- Cross-compilation of `./proxy/tun` and `./core` passed for `android/arm64`, `linux/amd64`, `darwin/arm64`, and `windows/amd64`.\n\n## Merge Danger\n\n**Door:** Two-way. Embedders can omit `SetFlowAdmission` (or pass `nil`) to keep default behavior.\n\n**Blast radius:** Opt-in TUN inbound flow entry (`proxy/tun/handler.go`) plus a 1-line `Instance.InboundManager()` getter (`core/xray.go`). When unset, overhead is a single atomic pointer load per new flow."
-    },
-    {
      "number": 6591,
      "title": "Observatory: a stalled TLS handshake leaks goroutines on both sides of the probe",
      "is_pr": false,
@@ -372,17 +382,6 @@
      "user": "konezumi0",
      "url": "https://github.com/XTLS/Xray-core/issues/7177",
      "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nWhen Xray is embedded in a process that remains alive after core.Instance.Close(), outbound gRPC ClientConns remain in globalDialerMap and are not closed.\n\nThe cache key includes *internet.MemoryStreamConfig, so fresh outbound handlers create distinct entries even for the same destination. Handler.Close() does not close or remove these clients. A retained client in reconnect/backoff can continue dialing after its owning core has stopped.\n\nThe attached synthetic test reproduces the lifetime problem on release v26.3.27 and main da2248c516c7493919e049c6ae9725f70821b025. Both normal gRPC and MultiMode are affected.\n\nEach Instance is started only once. No restart of a closed Instance is involved.\n\nEnvironment: Linux amd64, Go 1.27.2. Only synthetic loopback endpoints are used.\n\nThis is an embedding/API lifecycle bug. The attached Go test contains the complete programmatic client configurations and synthetic server, rather than separate CLI JSON files.\n[release-repro.log](https://github.com/user-attachments/files/33535490/release-repro.log)\n[repro_test.go.txt](https://github.com/user-attachments/files/33535491/repro_test.go.txt)\n\n### Reproduction Method\n\n1. Check out Xray-core v26.3.27.\n2. Download the attached repro_test.go.txt and save it as:\n   transport/internet/grpc/lifetime_repro_test.go\n3. Run:\n\n   go test ./transport/internet/grpc -run '^TestCoreCloseIsolatesGRPCClients$' -count=1 -timeout=90s\n\nThe test creates two fresh core Instances with the same gRPC endpoint and outbound tag. It verifies that ending one RPC preserves a sibling stream, then closes one Instance.\n\nExpected: the closed Instance's gRPC clients and streams terminate, while the other Instance remains usable.\n\nActual: the closed Instance's stream remains alive. Both normal and MultiMode subtests fail with:\n\"core Close left its gRPC stream alive\".\n\nThe embedding process intentionally stays alive: exiting the CLI process would hide the retained global resources.\n\n\n### Client config\n\n<details><pre><code>\nComplete programmatic client configurations are included in the attached repro_test.go.txt, in configuredCoreWithProxy()/configuredCore().\n\nThe test constructs two core.Config objects, each with an outbound manager and a freedom outbound using the grpc transport. The service name is \"lifetime\"; MultiMode is tested both disabled and enabled.\n\nThere is no separate client JSON file: the core instances are constructed directly through the Go API.\n</code></pre></details>\n\n### Server config\n\n\n<details><pre><code>\nThe complete synthetic server is included in the attached repro_test.go.txt, in syntheticServer() and echoService.\n\nIt is an in-process grpc.Server listening on 127.0.0.1 with an automatically allocated port. It registers the \"lifetime\" service with Tun and TunMulti echo streams. No TLS, authentication or external server is involved.\n\nThere is no separate server JSON file or Xray server process.\n</code></pre></details>\n\n\n### Client log\n\n<details><pre><code>\nThe complete reproduction command output is attached as release-repro.log in Description. It includes Xray debug output and both failing subtests on v26.3.27.\n</code></pre></details>\n\n\n### Server log\n\n<details><pre><code>\nNot applicable: the server is the in-process synthetic gRPC echo service defined in the attached reproducer. It has no separate logger or server process. The complete test command output is attached as release-repro."
-    },
-    {
-     "number": 7667,
-     "title": "Inbuild DNS Server can't set as wiki:\"8.8.8.8:53\"",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-12-16T04:58:00Z",
-     "updated_at": "2026-12-16T11:01:56Z",
-     "user": "YuChow9527",
-     "url": "https://github.com/XTLS/Xray-core/issues/7667",
-     "body": "````\n  \"dns\": {\n    \"tag\": \"DNS_Server\",\n    \"queryStrategy\": \"UseIPv4\",\n    \"disableCache\": false,\n    \"enableParallelQuery\": true,\n    \"skipFallback\": false,\n    \"servers\": [\n      \"8.8.8.8:53\",\n      \"https://8.8.8.8/dns-query\"\n]\n````\n`Failed to start: main: failed to create server > app/dns: failed to create client > app/dns: failed to create nameserver > parse \"8.8.8.8:53\": first path segment in URL cannot contain colon`\n\n<img width=\"721\" height=\"688\" alt=\"image\" src=\"https://github.com/user-attachments/assets/c2259f8a-0b80-4a55-8153-cbbe7bb313bd\" />\n"
     },
     {
      "number": 7653,
@@ -647,20 +646,54 @@
      "user": "Jasper344612",
      "url": "https://github.com/XTLS/Xray-core/pull/7612",
      "body": "\r\n https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7528351212 ，将「`features/` 合并进 `app/`」与「`transport/pipe` 归位至 `common/pipe`」：\r\n\r\n1. **合并 `features/` 到 `app/` 并彻底删除 `features/` 目录**\r\n   - 无循环依赖且唯一实现的包直接合并进目标包：\r\n     - `features` → `app`（`app.Feature`）\r\n     - `features/policy` → `app/policy`\r\n     - `features/stats` → `app/stats`\r\n     - `features/extension` → `app/observatory`（仅单处使用的 `ContextReceiver` 内联至 `app/router/balancing.go`）\r\n     - `features/routing/dns` → `app/router`\r\n   - 存在 Go 循环依赖的契约/适配包收拢为 `app/` 子包，保证全仓零导入环：\r\n     - `features/dns/localdns` → `app/dns/localdns`\r\n     - `features/routing/session` → `app/router/session`\r\n     - `features/dns` → `app/dns/types`（保持 `package dns`）\r\n     - `features/inbound` → `app/inbound`\r\n     - `features/outbound` → `app/outbound`\r\n     - `features/routing` → `app/routing`\r\n   - 彻底删除 `features/` 目录，全仓 `.go` 文件残留引用数为 0。\r\n\r\n2. **将 `transport/pipe` 归位至 `common/pipe`**\r\n   - 将与网络传输无关的纯内存 `MultiBuffer` 管道从 `transport/pipe` 迁至 `common/pipe` 并更新全部引用。"
-    },
-    {
-     "number": 7640,
-     "title": "Bump google.golang.org/grpc from 1.85.0 to 1.85.1",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-14T00:25:32Z",
-     "updated_at": "2026-12-15T00:11:59Z",
-     "user": "dependabot[bot]",
-     "url": "https://github.com/XTLS/Xray-core/pull/7640",
-     "body": "Bumps [google.golang.org/grpc](https://github.com/grpc/grpc-go) from 1.85.0 to 1.85.1.\n<details>\n<summary>Release notes</summary>\n<p><em>Sourced from <a href=\"https://github.com/grpc/grpc-go/releases\">google.golang.org/grpc's releases</a>.</em></p>\n<blockquote>\n<h2>Release 1.85.1</h2>\n<h1>Security</h1>\n<ul>\n<li>server: Fix a leak where the stream context and its deadline timer weren't released until the client's deadline expired when an <code>InTapHandle</code> rejected an RPC. (<a href=\"https://redirect.github.com/grpc/grpc-go/pull/9692\">grpc/grpc-go#9692</a>)</li>\n</ul>\n</blockquote>\n</details>\n<details>\n<summary>Commits</summary>\n<ul>\n<li><a href=\"https://github.com/grpc/grpc-go/commit/70b96027feb0c041d9b2b3f7c52c5b9a09adf896\"><code>70b9602</code></a> Change version to 1.85.1 (<a href=\"https://redirect.github.com/grpc/grpc-go/issues/9697\">#9697</a>)</li>\n<li><a href=\"https://github.com/grpc/grpc-go/commit/f9b5ed1bec52f2f160764dd86a8729ae8d62d26a\"><code>f9b5ed1</code></a> cherry-pick <a href=\"https://redirect.github.com/grpc/grpc-go/issues/9692\">#9692</a> in v1.85.x (<a href=\"https://redirect.github.com/grpc/grpc-go/issues/9694\">#9694</a>)</li>\n<li><a href=\"https://github.com/grpc/grpc-go/commit/4b6b6502aa2bf97b65f0da5a930861a9982524ab\"><code>4b6b650</code></a> Change version to 1.85.1-dev (<a href=\"https://redirect.github.com/grpc/grpc-go/issues/9436\">#9436</a>)</li>\n<li>See full diff in <a href=\"https://github.com/grpc/grpc-go/compare/v1.85.0...v1.85.1\">compare view</a></li>\n</ul>\n</details>\n<br />\n\n\n[![Dependabot compatibility score](https://dependabot-badges.githubapp.com/badges/compatibility_score?dependency-name=google.golang.org/grpc&package-manager=go_modules&previous-version=1.85.0&new-version=1.85.1)](https://docs.github.com/en/github/managing-security-vulnerabilities/about-dependabot-security-updates#about-compatibility-scores)\n\nDependabot will resolve any conflicts with this PR as long as you don't alter it yourself. You can also trigger a rebase manually by commenting `@dependabot rebase`.\n\n[//]: # (dependabot-automerge-start)\n[//]: # (dependabot-automerge-end)\n\n---\n\n<details>\n<summary>Dependabot commands and options</summary>\n<br />\n\nYou can trigger Dependabot actions by commenting on this PR:\n- `@dependabot rebase` will rebase this PR\n- `@dependabot recreate` will recreate this PR, overwriting any edits that have been made to it\n- `@dependabot show <dependency name> ignore conditions` will show all of the ignore conditions of the specified dependency\n- `@dependabot ignore this major version` will close this PR and stop Dependabot creating any more for this major version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this minor version` will close this PR and stop Dependabot creating any more for this minor version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this dependency` will close this PR and stop Dependabot creating any more for this dependency (unless you reopen the PR or upgrade to it yourself)\n\n\n</details>"
     }
    ],
    "comments": [
+    {
+     "id": 7795352915,
+     "issue": 7532,
+     "issue_title": "transport/internet/finalmask/turn: relay UDP through a TURN allocation",
+     "created_at": "2026-12-17T04:40:57Z",
+     "user": "n-yarvex",
+     "url": "https://github.com/XTLS/Xray-core/pull/7532#issuecomment-7795352915",
+     "body": "按建议调整了：\n\n- `servers` 改成 `[{\"server\": ..., \"username\": ..., \"password\": ...}]`，每条自带凭据，按顺序尝试\n- rebase 到当前 main（`8822721`）并适配新架构：`finalmask` 挪到了 `transport/internet` 包、`UDPMask` 带 `ctx`、`MaskDialer.DialUDP` 返回 `(PacketConn, net.Addr)`；allocation 生命周期挂在 outbound 的 owner ctx 上（`xctx.ContextWithParents`）\n- 本地检查：`vformat` / `vprotogen` 过，`go build ./...` 过，`turn` + `conf` 包测试过；coturn 端到端（dokodemo → freedom → turn mask）3/3\n"
+    },
+    {
+     "id": 7795130218,
+     "issue": 7667,
+     "issue_title": "Inbuild DNS Server can't set as wiki:\"8.8.8.8:53\"",
+     "created_at": "2026-12-17T04:29:09Z",
+     "user": "YuChow9527",
+     "url": "https://github.com/XTLS/Xray-core/issues/7667#issuecomment-7795130218",
+     "body": "> `udp://8.8.8.8:53`\n\nno,it can't.Xray add 53 at the tail."
+    },
+    {
+     "id": 7795126520,
+     "issue": 7667,
+     "issue_title": "Inbuild DNS Server can't set as wiki:\"8.8.8.8:53\"",
+     "created_at": "2026-12-17T04:28:59Z",
+     "user": "YuChow9527",
+     "url": "https://github.com/XTLS/Xray-core/issues/7667#issuecomment-7795126520",
+     "body": "```\n      \"udp://10.110.1.1:5353\",\n      \"udp://10.110.2.1:5353\",\n      \"udp://10.110.3.1:5353\",\n      \"udp://10.110.4.1:5353\"\n```\n```\n2026/12/17 12:27:47.102034 [Info] app/dns: failed to lookup ip for domain audio-fa-tls130.spotifycdn.com at server UDP:UDP://10.110.1.1:5353:53 in serial query mode > app/dns: record not found\n2026/12/17 12:27:47.102057 [Info] app/dns: failed to lookup ip for domain udp://10.110.1.1:5353 at server UDP:UDP://10.110.1.1:5353:53 in serial query mode > app/dns: record not found\n\n```"
+    },
+    {
+     "id": 7793142354,
+     "issue": 7659,
+     "issue_title": "XHTTP: h2 records on the wire compared to Chrome, WINDOW_UPDATE on every read and 8 KiB DATA",
+     "created_at": "2026-12-17T02:43:28Z",
+     "user": "RPRX",
+     "url": "https://github.com/XTLS/Xray-core/issues/7659#issuecomment-7793142354",
+     "body": "对于这种问题我更倾向于用 Xray buf 读数据时头部尾部都预留一些空间，只加数据头这种可以写入头部 reserved，~~不过包全是 1k+ 也一眼 UoT~~\n\n---\n\nhttps://github.com/XTLS/Xray-core/pull/7674 以后 XHTTP 客户端 packet-up 几乎完全是 Chrome 的样子（除了被代理的流量），但仍剩 stream-up/one、服务端 stream-down 问题\n\nbuf.Size 不能是直接的 16384+，否则比如经过 h2 后 TLS/REALITY 会发两个 record，也不能直接设为 16384-9，https://github.com/XTLS/BBS/issues/52#issuecomment-6899820426 说了不好预判，虽然可以 ctx 通知回去，但考虑到还可能有 VLESS Encryption、VLESS Multiplex 等，以及 gRPC、WS 等，甚至可能帧头部/帧增量无定长/XTCP 等，所以我更倾向于 https://github.com/XTLS/Xray-core/issues/7536#issuecomment-7315959848 ，比如 buf.Size 为 16300 且预留两边，REALITY 库将 16300~16383 的都拿 padding 补满\n\n这样做虽然更依赖修改 TLS 库了但确实特别方便，~~即使套个 CDN/Nginx 应该仍正常~~，另外代理协议读取端的 buf.Size 得是 16384 加预留两边\n\n~~“即使套个 CDN/Nginx 应该仍正常”是因为它们似乎不咋考虑减少 copy，而以上我说的前提都是想避免额外 copy，包括 TLS 库那个也给它减掉~~"
+    },
+    {
+     "id": 7792476423,
+     "issue": 7528,
+     "issue_title": "TUN: add an optional flow admission hook",
+     "created_at": "2026-12-17T02:08:40Z",
+     "user": "yiguodev",
+     "url": "https://github.com/XTLS/Xray-core/pull/7528#issuecomment-7792476423",
+     "body": "已 rebase 到最新 `main`（`88227214`）并推送（`373774b9`）：\n\n- `#7582` 已将 `Instance.Inbound` 和 `AlwaysOnInboundHandler.Proxy` 导出，因此顺手移除了此前在 `core/xray.go` 加的 getter，整个 PR 现在只涉及 `proxy/tun/handler.go` 和 `proxy/tun/handler_test.go`。\n- 关于「允许修改」：这个 PR 是从组织仓库 `YuanDevTeam/Xray-core` 提的，GitHub 限制组织 fork 无法给上游维护者开推送权限；后续提 PR 我会改用个人 fork 并开启允许维护者修改。"
+    },
     {
      "id": 7787412575,
      "issue": 7602,
@@ -912,15 +945,6 @@
      "user": "RPRX",
      "url": "https://github.com/XTLS/Xray-core/pull/7665#issuecomment-7772449565",
      "body": "Rebase"
-    },
-    {
-     "id": 7768338160,
-     "issue": 7667,
-     "issue_title": "Inbuild DNS Server can't set as wiki:\"8.8.8.8:53\"",
-     "created_at": "2026-12-16T11:01:56Z",
-     "user": "YuChow9527",
-     "url": "https://github.com/XTLS/Xray-core/issues/7667#issuecomment-7768338160",
-     "body": "udp://8.8.8.8:53"
     },
     {
      "id": 7763864830,
@@ -1877,33 +1901,6 @@
      "body": "仅接受中文和英文反馈"
     },
     {
-     "id": 7722335965,
-     "issue": 7647,
-     "issue_title": "Reduce peak memory usage when building the GeoSite index on mobile",
-     "created_at": "2026-12-15T03:29:03Z",
-     "user": "EvrkMs",
-     "url": "https://github.com/XTLS/Xray-core/issues/7647#issuecomment-7722335965",
-     "body": "As promised, here's my [prototype](https://github.com/EvrkMs/Xray-core/pull/2). I opened a draft PR in my fork so it's easier to review the diff while we discuss whether an upstream PR makes sense.\n\nI ended up looking into GeoIP loading and retained memory after GC as well, so the patch grew beyond the original scope of this issue. I've included the benchmark results, the approaches I tried along the way and the trade-offs I ran into.\n\nI'm also experimenting with a smaller GeoSite-only version that keeps most of the memory savings with considerably less code.\n\nI'd be interested to hear what you think, especially where you feel the implementation could be simplified."
-    },
-    {
-     "id": 7720275133,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T01:44:15Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7720275133",
-     "body": "> @Jasper344612, I checked `RemoveOutbound` through the gRPC API with a Trojan/TLS client that had stopped reading. I used the same JSON configuration and default socket buffers on Windows for the base commit `ea4ba94d`, #7582 at `c4938fcf`, and my local #7514 candidate.\r\n> \r\n> On the base commit, removing the outbound tag leaves the TCP connection to the target open. On #7582 and my #7514 candidate, the target-side TCP connection closes. In all three cases, the inbound TLS write was still blocked when I checked 1.5 seconds after removal. A connection through another outbound continued to work.\r\n> \r\n> #7582 improves target-side shutdown in this case. Should we handle the blocked inbound write in this PR as well, or track it separately?\r\n\r\n这个影响不大，要修开新的pr吧"
-    },
-    {
-     "id": 7720257113,
-     "issue": 7647,
-     "issue_title": "Reduce peak memory usage when building the GeoSite index on mobile",
-     "created_at": "2026-12-15T01:43:24Z",
-     "user": "EvrkMs",
-     "url": "https://github.com/XTLS/Xray-core/issues/7647#issuecomment-7720257113",
-     "body": "Thanks for reproducing the results! I’d love to take a look at your prototype if you’re still happy to share the patch. I’m particularly curious how you kept memory usage after GC at the same level as main.\n\nI’m cleaning up my own patch now so I can show where I found the memory spike and how I tried to reduce it. I’ll share it here once it’s ready."
-    },
-    {
      "id": 7720204408,
      "issue": 7582,
      "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
@@ -1911,42 +1908,6 @@
      "user": "Jasper344612",
      "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7720204408",
      "body": "~~这个pr真是改的憔悴了~~\r\n\r\n> 终于梳理清晰了都这么复杂，~可想而知旧代码该有多屎~，不过区分是否有 finalmask 还是有点膈应，按之前 [#6877 (comment)](https://github.com/XTLS/Xray-core/pull/6877#issuecomment-5970307060) 说的 Finalmask 把 internet 代码吸进来吧，它的函数也规范命名 Dial/Listen TCP/UDP，确认一下 v2rayNG 仍然能自定义 dialer\r\n\r\n 改好了：\r\n 1. 把 `FinalMask` 调度层直接放进了 `transport/internet`（并匿名嵌入到 `MemoryStreamConfig`），原来 `memory_settings.go` 里互相注入的那四个回调、各传输协议里的 `if FinalMask != nil` 分支，以及重复的 UDP `PacketConn` 转换逻辑都删掉了（净减 200+ 行）。\r\n 2. 所有传输协议的拨号/监听统一走 `FinalMask` 的 `DialTCP`/`DialUDP`/`ListenTCP`/`ListenUDP`（零值可用，无 Mask 时直接透传系统拨号/监听，不拆不包，保持原连接类型和 UDP FullCone 行为）。\r\n 3. v2rayNG 用的 `internet.UseAlternativeSystemDialer`、`RegisterDialerController`、`RegisterListenerController` 入口和签名都没变，实测自定义 Dialer（包括直接返回原生 `*net.UDPConn` 叠 `udphop`）和 `dialerProxy` 都正常。\r\n \r\n \r\n\r\n按`51047f7b`整理后的出入站链路说明：\r\n\r\n### 1. 出站（Dial）\r\n- **带“传输方式”的出站（`DialTCP`）**：`raw` / `xhttp` / `grpc` / `websocket` / `httpupgrade` / `mkcp` / `hysteria` / `masque` / `xdrive`\r\n  `proxy` → `outbound.Handler.DialTCP` → `internet.DialTCP` → `Transports[protocol].Dial`（默认 `raw.Dial`）→ 传输层统一走 `streamSettings.FinalMask.DialTCP` / `DialUDP` → TLS / REALITY / Header 伪装\r\n- **直发裸 UDP（`DialUDP`）**：Freedom(UDP) / Socks(UDP) / SS(UDP) / SS2022(UDP) / DNS(UDP)（不经过 `Transports` 传输方式层）\r\n  `proxy` → `outbound.Handler.DialUDP` → `internet.DialUDP` → `FinalMask.DialUDP`\r\n- **特殊直连出站**：`wireguard` 自己直接走 `streamSettings.FinalMask.DialUDP`（用 `internet.PacketConnFromConn` 转 `net.PacketConn` 交给 wireguard-go）。\r\n- **统一底层 `FinalMask.DialTCP / DialUDP` → `internet.DialSystem`**：\r\n  - 无 Mask 时直接透传 `internet.DialSystem`（不拆不包，保留原始连接类型）；有 Mask 时在底层连接外层套 Mask 链（UDP Mask 内部拨号经 `finalmask.Dialer` 统一返回 `net.PacketConn` + `net.Addr`）\r\n  - `internet.DialSystem`：\r\n    - 配了 `dialerProxy` → `redirect` → 目标出站 `Handler.Dispatch`\r\n    - 否则 → DNS 解析 → `effectiveSystemDialer.Dial`（支持 `UseAlternativeSystemDialer` 自定义；默认 TCP 走 `net.Dialer.DialContext`，**UDP 走 `lc.ListenPacket` 返回 `PacketConnWrapper`，保持 FullCone**）\r\n\r\n### 2. 入站（Listen）\r\n- **带“传输方式”的入站（`ListenTCP`）**：`raw` / `xhttp` / `grpc` / `websocket` / `httpupgrade` / `mkcp` / `hysteria` / `masque` / `xdrive`\r\n  `inboundWorker` → `internet.ListenTCP` → `Transports[protocol].Listen`（默认 `raw.ListenTCP`）→ 传输层统一走 `streamSettings.FinalMask.ListenTCP` / `ListenUDP` → 回调 `inboundWorker.handle` → `proxy.Process`\r\n- **直收裸 UDP（`ListenUDP`）**：（不经过 `Transports` 传输方式层）\r\n  `inboundWorker` → `internet.ListenUDP` → 内部 `listenUDPHub`（`FinalMask.ListenUDP`）→ 按来源 IP:Port 拆会话 → 回调 `inboundWorker.handle` → `proxy.Process`\r\n- **特殊无监听端口入站**：`tun` 走 `Proxy.Start()` 直接读写虚拟网卡，不经过 `inboundWorker`。\r\n- **统一底层 `FinalMask.ListenTCP / ListenUDP` → `internet.ListenSystemTCP / ListenSystemUDP`**：\r\n  - 无 Mask 时直接透传系统监听；有 Mask 时在底层 `net.Listener` / `net.PacketConn` 外层套 Mask 链（并应用 `SocketSettings`）。\r\n\r\n### 小结\r\n现在整条链路完全对称且收口到 `FinalMask`：\r\n- 上层：**`DialTCP`/`ListenTCP` 走 `Transports[protocol]`（含所有传输方式），`DialUDP`/`ListenUDP` 直接走裸 UDP**；\r\n- 底层：**所有传输层和裸 UDP 统一只调 `FinalMask.DialTCP / DialUDP / ListenTCP / ListenUDP`**（不再各自判断 `FinalMask != nil`），由 `FinalMask` 统一衔接 `DialSystem` / `ListenSystemTCP` / `ListenSystemUDP`。\r\n\r\n"
-    },
-    {
-     "id": 7718373707,
-     "issue": 7640,
-     "issue_title": "Bump google.golang.org/grpc from 1.85.0 to 1.85.1",
-     "created_at": "2026-12-15T00:11:56Z",
-     "user": "dependabot[bot]",
-     "url": "https://github.com/XTLS/Xray-core/pull/7640#issuecomment-7718373707",
-     "body": "Superseded by #7650."
-    },
-    {
-     "id": 7706519032,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-14T16:42:39Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7706519032",
-     "body": "**FullCone 没丢**（`DialSystem` → `effectiveSystemDialer.Dial` 里 UDP 分支依然是 `lc.ListenPacket` 建未连接的 `PacketConnWrapper`，这部分没动）。\r\n\r\n按现在的最新代码整理了一份出入站链路说明：\r\n\r\n### 1. 出站（Dial）\r\n- **带“传输方式”的出站（`DialTCP`）**：`raw` / `xhttp` / `grpc` / `websocket` / `httpupgrade` / `mkcp` / `hysteria` / `masque` / `xdrive`\r\n  `proxy` → `outbound.Handler.DialTCP` → `internet.DialTCP` → `Transports[protocol].Dial`（默认 `raw.Dial`）→ 传输层内部走 `FinalMask.DialTCP/DialUDP` 或 `internet.DialSystem` → TLS / REALITY / Header 伪装\r\n- **直发裸 UDP（`DialUDP`）**：Freedom(UDP) / Socks(UDP) / SS(UDP) / SS2022(UDP) / DNS(UDP)（不经过 `Transports` 传输方式层）\r\n  `proxy` → `outbound.Handler.DialUDP` → `internet.DialUDP` → `FinalMask.DialUDP` 或 `internet.DialSystem`\r\n- **底层 `internet.DialSystem`**：\r\n  - 配了 `dialerProxy` → `redirect` → 目标出站 `Handler.Dispatch`\r\n  - 否则 → DNS 解析 → `effectiveSystemDialer.Dial`（TCP 走 `net.Dialer.DialContext`；**UDP 走 `lc.ListenPacket` 返回 `PacketConnWrapper`，保持 FullCone**）\r\n\r\n### 2. 入站（Listen）\r\n- **带“传输方式”的入站（`ListenTCP`）**：`raw` / `xhttp` / `grpc` / `websocket` / `httpupgrade` / `mkcp` / `hysteria` / `masque` / `xdrive`\r\n  `inboundWorker` → `internet.ListenTCP` → `Transports[protocol].Listen`（默认 `raw.ListenTCP`）→ 传输层内部走 `FinalMask.Listen/ListenPacket` 或 `internet.ListenSystemTCP/ListenSystemUDP` → 回调 `inboundWorker.handle` → `proxy.Process`\r\n- **直收裸 UDP（`ListenUDP`）**：（不经过 `Transports` 传输方式层）\r\n  `inboundWorker` → `internet.ListenUDP` → 内部 `listenUDPHub`（`FinalMask.ListenPacket` 或 `internet.ListenSystemUDP`）→ 按来源 IP:Port 拆会话 → 回调 `inboundWorker.handle` → `proxy.Process`\r\n- **特殊无监听端口入站**：`tun` 走 `Proxy.Start()` 直接读写虚拟网卡，不经过 `inboundWorker`。\r\n\r\n所以出入站两端是对应的：**`DialTCP`/`ListenTCP` 走 `Transports[protocol]`（含所有传输方式），`DialUDP`/`ListenUDP` 直接走裸 UDP（只过 `FinalMask`/`sockopt`）**。"
-    },
-    {
-     "id": 7704696195,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-14T15:44:55Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7704696195",
-     "body": "~~这个CI错误应该rerun一下就好了~~"
-    },
-    {
-     "id": 7702325107,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-14T14:27:31Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7702325107",
-     "body": "是的，全部都走 transport listener 再回调回 inboundWorker，RAW 也没绕过：\r\n\r\nTCP/UNIX（含 RAW）统一走 internet.ListenStream → Transports[protocol].Listen（RAW 走 tcp.ListenTCP，里面有 FinalMask 就走 FinalMask.Listen，否则走带 sockopt 的 ListenSystem），再回调 w.handle(ctx, conn)。\r\nUDP 统一走 internet.ListenPacketSessions → internet.ListenPacket（里面有 FinalMask 就走 FinalMask.ListenPacket，否则走带 sockopt 的 ListenSystemPacket），再回调 w.handle(ctx, conn)。\r\n只有像 tun 这种不监听端口、自己读虚拟网卡的入站是 Proxy.Start() 自己跑。"
     },
     {
      "id": 7684511935,

@@ -1,6 +1,6 @@
 {
- "generated_at": "2026-12-17T13:02:32Z",
- "since": "2026-12-15T13:02:32Z",
+ "generated_at": "2026-12-17T19:44:34Z",
+ "since": "2026-12-15T19:44:34Z",
  "repos": {
   "net4people/bbs": {
    "issues": [
@@ -109,6 +109,61 @@
   "XTLS/Xray-core": {
    "issues": [
     {
+     "number": 7543,
+     "title": "Config, API: Remove Protobuf config layer and replace gRPC API with HTTP/JSON API",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-01T12:11:37Z",
+     "updated_at": "2026-12-17T17:24:41Z",
+     "user": "Jasper344612",
+     "url": "https://github.com/XTLS/Xray-core/pull/7543",
+     "body": "https://github.com/XTLS/Xray-core/pull/7364#issuecomment-7190558980\n\n大工程，需要一步一步来啊\n我先解决 json->pb->structure 这个问题，并且一起把 grpc api 删除了（https://github.com/XTLS/Xray-core/pull/6481#issuecomment-4951541813 ）风扇也提过这个要改，我觉得一起删除了比较好吧，以后向外提供 REST API ~~客户端使用路上真正的拦路虎~~\n\n模型用的是 gemini Carbon 和 gpt 6.1sol (gpt主要是进行部分具体的工作和事后测试 ~~没人可以和gpt交流超过半小时~~）方向和内容都是我选的，应该算 human-led?\n\n---\n\n### 本轮改动范围\n\n1. **移除 gRPC 管理 API 与 PB 配置工具链**\n   - 删除 `app/commander`、`app/*/command`、`main/commands/all/api`、`main/commands/all/convert`、`infra/vprotogen`、`common/serial/typed_message*` 以及 `.pb` 配置文件加载支持，同步更新 CI 工作流。\n   - 顶层 `\"api\"` 字段保留解码占位并通过 `errors.PrintRemovedFeatureError` 给出明确的移除报错（避免旧配置静默启动却没有管理端口）；显式指定 `-format pb` / `-format protobuf` 直接报错退出（exit code `23`）。\n\n2. **去掉配置层的 Protobuf 往返（保留 `infra/conf` 解析层与现有内部命名）**\n   - 删除全部 72 处配置专用的 `.proto` 与 `.pb.go`，将原有的内部配置结构体、枚举和实际仍在被调用的辅助方法直接合入各包自身的 `.go` 文件（`core`、`common`、`app`、`proxy`、`transport/internet`），清理掉 `.pb.go` 遗留的大量无用 `GetXxx()`、枚举映射表等样板代码。\n   - 对外 JSON/YAML/TOML 配置写法完全不变：`infra/conf` 的 `Build()` 直接构造并返回进程内 Go 结构体指针，去掉 `serial.ToTypedMessage` -> `proto.Marshal` -> `GetInstance()` -> `proto.Unmarshal` 这一层折腾，运行时直接走 `common.CreateObject` 按类型构造实例。\n   - **保留 4 处真正的网络线协议 / 外部资产 Protobuf 不动**：`common/geodata/geodat.proto`、`proxy/vless/encoding/addons.proto`、`proxy/vless/reverse/config.proto`、`transport/internet/grpc/encoding/stream.proto`。\n\n3. **补齐去掉 `TypedMessage` 后原本隐含的校验与拷贝语义**\n   - **传输层安全配置类型校验**：新增 `internet.RegisterSecurityConfigCreator`，`StreamConfig.GetEffectiveSecuritySettings()` 按 `SecurityType` 严格核对 `tls` / `reality` 结构体类型，防止直接通过 Go 嵌入构造 `StreamConfig` 时盲取第一项或类型不匹配跳过加密包装。\n   - **运行期配置拷贝隔离**：原先 `GetInstance()` 反序列化客观上每次都会生成新副本；去掉后对启动期会原地修改默认值的配置（`CloneSocketConfig`、`ReceiverConfig`、`SenderConfig`、`tun.Config`、`vless.Multiplex`）做了拷贝隔离，确保传入同一份 `*core.Config` 多次 `core.New` 不会回写污染调用方配置。\n   - **`run -dump` 往返一致**：结构体字段补充驼峰 `json:\"...,omitempty\"` tag，`common/reflect.MarshalToJson` 原样保留声明的 JSON tag，确保 `grpcSettings` 等下划线字段在 `run -dump` 导出再加载后不丢配置。\n\n### 验证情况\n\n- `go run ./infra/vformat/main.go -mode check -pwd ./` 格式检查通过，`go build ./main` 编译通过。\n- `main`、`core`、`common/...`、`infra/conf/...`、`transport/internet`、`app/proxyman/...`、`app/observatory/...` 单元测试通过（已补充安全配置类型选择、`core.Config` 非原地污染、`run -dump` gRPC 往返、顶层 `\"api\"` 报错、拒绝 `-format pb` 的回归测试）。\n- `testing/scenarios` 下 VLESS / VMess / Socks / Shadowsocks / Reverse 等场景测试通过。"
+    },
+    {
+     "number": 7685,
+     "title": "[Long-term Proposal] Compatibility & TLS fingerprint considerations for Cloudflare's upcoming Merkle Tree Certificates (MTC) in REALITY",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-17T16:20:18Z",
+     "updated_at": "2026-12-17T16:50:48Z",
+     "user": "55575455",
+     "url": "https://github.com/XTLS/Xray-core/issues/7685",
+     "body": "### Summary\nThis is a **long-term feature request / discussion** regarding Cloudflare's upcoming **Merkle Tree Certificates (MTC)** and its potential impact on **REALITY**'s TLS 1.3 handshake simulation and fingerprinting. \n\nSince Cloudflare has accelerated its post-quantum timeline and expects to begin production-level MTC issuance in **Q1 2027**, I'm opening this issue early so the maintainers and community can keep it on the radar for future `Xray-core` and `uTLS` updates.\n\n### Background\n- To mitigate the massive size overhead of post-quantum signatures (roughly 40x larger than classical signatures), Cloudflare is introducing **Merkle Tree Certificates (MTC)** alongside its acquisition of GlobalSign's Root CA.\n- In a standard TLS 1.3 handshake using MTC, instead of transmitting a traditional X.509 certificate chain, the server sends a public key, a signature, and a compact inclusion proof (`< 1 KB`) relative to pre-distributed \"landmarks.\"\n- Cloudflare plans to start production MTC issuance via ACME in **Q1 2027** as part of its broader 2027 post-quantum transition.\n\n### Potential Impact on REALITY\n1. **Unauthenticated probing / transparent forwarding**: Likely unaffected. REALITY forwards unauthorized traffic transparently at the TCP layer to `dest`, so MTC handshake packets should pass through as-is without requiring Xray to parse them.\n2. **Authenticated client handshake & fingerprint consistency**: May require future adaptation. When a `dest` (target website) adopts MTC in the future, the TLS 1.3 handshake structure, extensions, and certificate/proof payload sizes will differ from traditional X.509 certificates. If Xray-core / `uTLS` continues simulating legacy X.509 handshake characteristics against an MTC-enabled target, there could be a noticeable fingerprint mismatch compared to direct connections.\n\n### Suggested Actions (Future)\n- Track the IETF standardization progress of MTC (Merkle Tree Certificates) and relevant TLS 1.3 extensions.\n- Consider adding support for MTC certificate/proof structures in `Xray-core`'s REALITY handshake simulation and upstream `uTLS` fingerprints once mainstream browsers and servers begin rolling it out in 2027.\n\n### Priority\n**Low / Long-term.** No immediate action is needed today, as production rollout hasn't started yet and fallback traditional certificates will likely coexist during the transition period."
+    },
+    {
+     "number": 7681,
+     "title": "REALITY: serverNames 逐字节匹配，不支持大小写不敏感及更多 SNI 形式",
+     "is_pr": false,
+     "state": "closed",
+     "created_at": "2026-12-17T10:35:58Z",
+     "updated_at": "2026-12-17T16:35:46Z",
+     "user": "n-yarvex",
+     "url": "https://github.com/XTLS/Xray-core/issues/7681",
+     "body": "### 问题描述\n\nREALITY 服务端对 `serverNames` 做的是严格字节对字节匹配，没有大小写转换，也不对其他常见等价形式做规范化，只要大小写或编码形式不同就失败。\n\n比如说：\n- 服务端配置：`\"serverNames\": [\"www.baidu.com\"]`\n- 客户端发送 SNI：`WWW.BAIDU.COM`\n 连接无法建立/\n\nDNS 域名本来就应该是大小写不敏感的，但凡是个正常 TLS 服务端哪有不做 case-insensitive 比较的，而 REALITY 现在没有，所以非常容易导致一些客户端或者各种配置生成工具在大小写不一致时莫名其妙连不上。\n\n\n### 期望行为\n\n服务端在匹配 `serverNames` 时对 SNI 做合理规范化（至少大小写不敏感，最好再支持常见的 punycode / Unicode 等价形式）。或至少在文档中明确说明必须字节完全一致。\n\n另外建议同时支持更多等价形式，例如：\n- 大小写混合（`Www.Baidu.Com`）\n- 国际域名的 punycode 形式（`xn--xxx`）与对应 Unicode 形式之间的匹配"
+    },
+    {
+     "number": 7669,
+     "title": "Windows TUN: stale localIPCache during startup can cause process routing rules to silently miss",
+     "is_pr": false,
+     "state": "closed",
+     "created_at": "2026-12-16T09:40:31Z",
+     "updated_at": "2026-12-17T15:04:27Z",
+     "user": "yc99-gif",
+     "url": "https://github.com/XTLS/Xray-core/issues/7669",
+     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\n**Version**: `Xray 26.11.9` (`676eaf66f8f05d4d558ee7a74b4736623d3feeb9`, `go1.27.3 windows/amd64`, latest official Release; verified the relevant caching and process-matching logic is still present on `main` at `d0a99089d135baefd4dc83d57244ca0b407e6d56`)  \n**OS**: Windows 11 (running native TUN with Administrator privileges)\n\n#### Summary\n\nWhen both a tagged local proxy inbound (e.g., `mixed`/`socks` on `127.0.0.1:10808`) and a tagged native `tun` inbound are enabled, and the routing table contains a `process` rule not restricted to `tun` (such as a standard anti-loop rule `process: [\"self/\", \"xray/\"]`), startups where `socks` begins accepting requests before `tun` finishes configuring its interface IP cause **`common/net.IsLocal()` to cache a host interface address snapshot that does NOT include the newly created TUN gateway addresses (`172.18.0.1`, `fc00::172:18:0:1`) for 1 minute**.\n\nDuring that cache window, new connections originating from the missing TUN addresses silently fail to match any `process` routing rule (no rule match and no error logged). For long-lived UDP daemons using a fixed source port (for example, `tailscaled.exe` sending periodic keepalives from UDP `41641`), once the initial FullCone UDP flow falls through to the default outbound (`[tun >> proxy]`), it continues reusing that outbound even after `localIPCache` expires and refreshes.\n\n#### Distinction from Existing Issues\n\n- **Distinct from #7533**: #7533 concerns an existing TUN UDP flow outliving a closed socket and being inherited by a subsequent process. This issue concerns a **brand-new flow's initial routing decision** silently missing `process` rules due to a stale `localIPCache` populated during startup.\n- **Distinct from #6535**: #6535 logs `Unables to find local process name: common/net: not found` during Windows table lookup. Here `IsLocal()` returns `false` -> `ErrNotLocal` before the Windows TCP/UDP table is even queried, and `condition.go` suppresses logging for `ErrNotLocal`.\n\n#### Verified Minimal Reproduction Results (Matching Config & Debug Log Below)\n\nIn a single run of `Xray 26.11.9` with the minimal config below:\n\n1. **`17:33:59.725`**: `127.0.0.1:10808` (`socks`) starts listening while Wintun is still creating the adapter (`17:33:59.785 Creating adapter`).\n2. **`17:34:00.033`** (`790 ms` before `xray_tun created`): A local `CONNECT 203.0.113.1:80` request enters `socks`, evaluates rule `self-direct` (`process`), and populates `localIPCache` without `172.18.0.1`.\n3. **`17:34:00.823`–`17:34:00.865`**: `xray_tun created` -> `xray_tun up` -> `core: Xray 26.11.9 started`.\n4. **`17:34:02.962`** (~`2.9 s` after the cache write): Test process `python.exe` sends UDP from **Socket A (`172.18.0.1:45678`)** to `203.0.113.10:3478` -> misses `udp-process-direct`, falls through to **`default route` / `[tun >> proxy]`**, with **no** `Unables to find local process name` error.\n5. **`17:35:09.976`** (~`69.9 s` after the cache write, same Xray PID, same `python.exe` PID, same destination `udp:203.0.113.10:3478`): **Socket B (`172.18.0.1:45679`)** immediately logs **`Hit route rule: [udp-process-direct] so taking detour [direct]` / `[tun -> direct]`**. Meanwhile, a follow-up packet on kept-alive Socket A (`45678`) at `17:35:11` produces no new routing entry and remains bound to the earlier `proxy` flow.\n\n> Real-world impact note: This was originally encountered with `tailscaled"
+    },
+    {
+     "number": 7680,
+     "title": "服务端使用git中8822721版本，会不停的输出transport/internet/splithttp: invalid padding () length:0",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-17T09:12:03Z",
+     "updated_at": "2026-12-17T14:46:37Z",
+     "user": "arlequinfei",
+     "url": "https://github.com/XTLS/Xray-core/issues/7680",
+     "body": "### 完整性要求\n\n- [x] 我读完了 issue 模板中的所有注释，确保填写符合要求。\n- [x] 我保证阅读了文档，了解所有我编写的配置文件项的含义，而不是大量堆砌看似有用的选项或默认值。\n- [x] 我提供了完整的配置文件和日志，而不是出于自己的判断只给出截取的部分。\n- [x] 我搜索了 issues, 没有发现已提出的类似问题。\n- [x] 问题在 Release 最新的版本上可以成功复现\n\n### 描述\n\n如题\n\n### 重现方式\n\n如题\n\n### 客户端配置\n\n无\n\n### 服务端配置\n\n```json\n{  \n  \"log\": { \"loglevel\": \"debug\"},\n  \"inbounds\": [\n    {\n      \"tag\": \"vless-in\",\n      \"listen\": \"0.0.0.0\",\n      \"port\": 10070,\n      \"protocol\": \"vless\",\n      \"settings\": {\n        \"decryption\": \"none\",\n        \"users\": [\n          {\n            \"email\": \"interconn\",\n            \"id\": \"9b8f1bf2...\",\n            \"reverse\": { \"tag\": \"reverse-out\" }\n          },\n          {\n            \"email\": \"me\",\n            \"id\": \"95485834...\"\n          }\n        ]\n      },\n      \"streamSettings\": {\n        \"network\": \"xhttp\",\n        \"xhttpSettings\": {\n          \"path\": \"/\",\n          \"mode\": \"stream-one\",\n          \"xPaddingObfsMode\": true,\n          \"xPaddingMethod\": \"tokenish\",\n          \"xPaddingHeader\": \"Referer\",\n          \"xPaddingPlacement\": \"queryInHeader\"\n        },\n        \"security\": \"tls\",\n        \"tlsSettings\": {\n          \"alpn\": [\"h3\"],\n          \"certificates\": [{ \"keyFile\": \"cert/ca.key\", \"certificateFile\": \"cert/ca.crt\" }],\n          \"echServerKeys\": \"...\"\n        }\n      },\n      \"sniffing\": {\n        \"enabled\": true,\n        \"destOverride\": [\"http\", \"tls\", \"quic\"]\n      }\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"tag\": \"block-out\",\n      \"protocol\": \"freedom\",\n      \"settings\": { \"firewall\": [{ \"action\": \"block\" }] }\n    },\n    {\n      \"tag\": \"direct-out\",\n      \"protocol\": \"freedom\",\n      \"settings\": { \"firewall\": [{ \"action\": \"allow\" }] }\n    }\n  ],\n  \"routing\": {\n    \"domainStrategy\": \"IPIfNonMatch\",\n    \"rules\": [\n      {\n        \"ip\": [\"192.168.5.0/24\"],\n        \"outboundTag\": \"direct-out\"\n      },\n      {\n        \"ip\": [\n          \"10.100.0.0/22\"\n        ],\n        \"outboundTag\": \"reverse-out\"\n      }\n    ]\n  }\n}\n\n```\n\n### 客户端日志\n\n无\n\n### 服务端日志\n\n```\n2026/12/17 17:06:23.388181 [Info] infra/conf/serial: Reading config: &{Name:./config/config.json Format:json}\n2026/12/17 17:06:23.396338 [Debug] app/log: Logger started\n2026/12/17 17:06:23.425045 [Info] transport/internet/splithttp: listening QUIC for XHTTP/3 on 0.0.0.0:10070\n2026/12/17 17:06:23.425126 [Warning] core: Xray 26.11.9 started\n2026/12/17 17:06:25.044971 [Info] transport/internet/splithttp: invalid padding () length:0\n2026/12/17 17:06:27.067877 [Info] transport/internet/splithttp: invalid padding () length:0\n2026/12/17 17:06:29.069874 [Info] transport/internet/splithttp: invalid padding () length:0\n2026/12/17 17:06:31.070739 [Info] transport/internet/splithttp: invalid padding () length:0\n2026/12/17 17:06:33.073092 [Info] transport/internet/splithttp: invalid padding () length:0\n```"
+    },
+    {
      "number": 7683,
      "title": "Direct/Freedom outbound: Do not retry dialing a domain that does not exist",
      "is_pr": true,
@@ -129,28 +184,6 @@
      "user": "yx64",
      "url": "https://github.com/XTLS/Xray-core/issues/7682",
      "body": "### 完整性要求\n\n- [x] 我读完了 issue 模板中的所有注释，确保填写符合要求。\n- [x] 我保证阅读了文档，了解所有我编写的配置文件项的含义，而不是大量堆砌看似有用的选项或默认值。\n- [x] 我提供了完整的配置文件和日志，而不是出于自己的判断只给出截取的部分。\n- [x] 我搜索了 issues, 没有发现已提出的类似问题。\n- [x] 问题在 Release 最新的版本上可以成功复现\n\n### 描述\n\nfreedom 出站拨号失败时不分原因，一律按 `retry.ExponentialBackoff(5, 100)` 尝试 5 次，前后共等约 1 秒（0+100+200+300+400 ms）才报错（`proxy/freedom/freedom.go` 的 `Process`）。\n\n解析器已经明确回答域名没有地址时也照样重试：NXDOMAIN（域名不存在），以及系统解析器的 NODATA（域名存在，但既没有 A 也没有 AAAA 记录）。这是对域名本身的确定回答，不是网络故障。解析器会缓存否定回答，1 秒内再问结果不变，重试不可能成功，只会把失败推迟约 1 秒；经系统解析时每次还多查一轮 DNS。\n\n影响范围：v1.0.0 至 v26.11.9 及当前 main（`88227214`）。这段重试自 v1.0.0 起就在，写法一直没变。\n\n建议只在明确的否定回答上停止重试：系统解析器的 `*net.DNSError` 且 `IsNotFound`，内建 DNS 的 `RCodeError(3)`；SERVFAIL、超时、连接被拒等照旧重试。\n\n### 重现方式\n\n用下面的配置启动 xray，经 SOCKS 入站请求一个不存在的域名（`.invalid` 是保留的顶级域，一定不存在）：\n\n```\ncurl -s -o /dev/null -x socks5h://127.0.0.1:18080 -w '%{time_total}\\n' http://nx.invalid/\n```\n\nv26.11.9 与 main 上每次约 1.003 秒后失败，每个请求拨号 5 次（日志里 5 行 `dialing to tcp:nx.invalid:80`）。按上面的建议改过之后，同样的请求约 1 ms 失败，只拨号 1 次。\n\n### 客户端配置\n\n```json\n{\n  \"log\": { \"loglevel\": \"debug\" },\n  \"inbounds\": [{ \"listen\": \"127.0.0.1\", \"port\": 18080, \"protocol\": \"socks\" }],\n  \"outbounds\": [{ \"protocol\": \"freedom\" }]\n}\n```\n\n### 服务端配置\n\n不涉及：单个实例（上面的配置）即可复现。\n\n### 客户端日志\n\nv26.11.9（照 release 的构建参数从源码构建），启动后只发一个请求，完整日志：\n\n```\nXray 26.11.9 (Xray, Penetrates Everything.) 676eaf6 (go1.27.5 linux/amd64)\nA unified platform for anti-censorship.\n2026/12/17 10:35:19.093835 [Info] infra/conf/serial: Reading config: &{Name:stdin: Format:json}\n2026/12/17 10:35:19.094241 [Debug] app/log: Logger started\n2026/12/17 10:35:19.094247 [Debug] app/proxyman/inbound: creating stream worker on 127.0.0.1:18080\n2026/12/17 10:35:19.094319 [Info] transport/internet/tcp: listening tcp on 127.0.0.1:18080\n2026/12/17 10:35:19.094385 [Warning] core: Xray 26.11.9 started\n2026/12/17 10:35:20.090913 [Info] [406841054] proxy/socks: TCP Connect request to tcp:nx.invalid:80\n2026/12/17 10:35:20.090928 [Info] [406841054] app/dispatcher: default route for tcp:nx.invalid:80\n2026/12/17 10:35:20.090933 [Info] [406841054] transport/internet/tcp: dialing TCP to tcp:nx.invalid:80\n2026/12/17 10:35:20.090935 [Debug] [406841054] transport/internet: dialing to tcp:nx.invalid:80\n2026/12/17 10:35:20.090928 from tcp:127.0.0.1:36654 accepted tcp:nx.invalid:80\n2026/12/17 10:35:20.091216 [Info] [406841054] transport/internet/tcp: dialing TCP to tcp:nx.invalid:80\n2026/12/17 10:35:20.091221 [Debug] [406841054] transport/internet: dialing to tcp:nx.invalid:80\n2026/12/17 10:35:20.191449 [Info] [406841054] transport/internet/tcp: dialing TCP to tcp:nx.invalid:80\n2026/12/17 10:35:20.191503 [Debug] [406841054] transport/internet: dialing to tcp:nx.invalid:80\n2026/12/17 10:35:20.392116 [Info] [406841054] transport/internet/tcp: dialing TCP to tcp:nx.invalid:80\n2026/12/17 10:35:20.392125 [Debug] [406841054] transport/internet: dialing to tcp:nx.invalid:80\n2026/12/17 10:35:20.692832 [Info] [406841054] transport/internet/tcp: dialing TCP to tcp:nx.invalid:80\n2026/12/17 10:35:20.692860 [Debug] [406841054] transport/internet: dialing to tcp:nx.invalid:80\n2026/12/17 10:35:21.093797 [Info] [406841054] app/proxyman/outbound: app/proxyman/outbound: failed to process outbound traffic > proxy/freedom: failed to open connection to tcp:nx.invalid:80 > common/retry: [transport/internet/tcp: failed to dial to dest > dial tcp: lookup nx.invalid on 127.0.0.53:53: no such host] > common/retry: all retry attempts failed\n2026/12/17 10:35:21.596886 [Debug] app/log: Logger closing\n```\n\n### 服务端日志\n\n不涉及。\n\n*AI-assisted (Claude); the outputs above were measured, not estimated.*\n"
-    },
-    {
-     "number": 7681,
-     "title": "REALITY: serverNames 逐字节匹配，不支持大小写不敏感及更多 SNI 形式",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-17T10:35:58Z",
-     "updated_at": "2026-12-17T10:35:58Z",
-     "user": "n-yarvex",
-     "url": "https://github.com/XTLS/Xray-core/issues/7681",
-     "body": "### 问题描述\n\nREALITY 服务端对 `serverNames` 做的是严格字节对字节匹配，没有大小写转换，也不对其他常见等价形式做规范化，只要大小写或编码形式不同就失败。\n\n比如说：\n- 服务端配置：`\"serverNames\": [\"www.baidu.com\"]`\n- 客户端发送 SNI：`WWW.BAIDU.COM`\n 连接无法建立/\n\nDNS 域名本来就应该是大小写不敏感的，但凡是个正常 TLS 服务端哪有不做 case-insensitive 比较的，而 REALITY 现在没有，所以非常容易导致一些客户端或者各种配置生成工具在大小写不一致时莫名其妙连不上。\n\n\n### 期望行为\n\n服务端在匹配 `serverNames` 时对 SNI 做合理规范化（至少大小写不敏感，最好再支持常见的 punycode / Unicode 等价形式）。或至少在文档中明确说明必须字节完全一致。\n\n另外建议同时支持更多等价形式，例如：\n- 大小写混合（`Www.Baidu.Com`）\n- 国际域名的 punycode 形式（`xn--xxx`）与对应 Unicode 形式之间的匹配"
-    },
-    {
-     "number": 7680,
-     "title": "服务端使用git中8822721版本，会不停的输出transport/internet/splithttp: invalid padding () length:0",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-17T09:12:03Z",
-     "updated_at": "2026-12-17T09:23:53Z",
-     "user": "arlequinfei",
-     "url": "https://github.com/XTLS/Xray-core/issues/7680",
-     "body": "### 完整性要求\n\n- [x] 我读完了 issue 模板中的所有注释，确保填写符合要求。\n- [x] 我保证阅读了文档，了解所有我编写的配置文件项的含义，而不是大量堆砌看似有用的选项或默认值。\n- [x] 我提供了完整的配置文件和日志，而不是出于自己的判断只给出截取的部分。\n- [x] 我搜索了 issues, 没有发现已提出的类似问题。\n- [x] 问题在 Release 最新的版本上可以成功复现\n\n### 描述\n\n如题\n\n### 重现方式\n\n如题\n\n### 客户端配置\n\n无\n\n### 服务端配置\n\n```json\n{  \n  \"log\": { \"loglevel\": \"debug\"},\n  \"inbounds\": [\n    {\n      \"tag\": \"vless-in\",\n      \"listen\": \"0.0.0.0\",\n      \"port\": 10070,\n      \"protocol\": \"vless\",\n      \"settings\": {\n        \"decryption\": \"none\",\n        \"users\": [\n          {\n            \"email\": \"interconn\",\n            \"id\": \"9b8f1bf2...\",\n            \"reverse\": { \"tag\": \"reverse-out\" }\n          },\n          {\n            \"email\": \"me\",\n            \"id\": \"95485834...\"\n          }\n        ]\n      },\n      \"streamSettings\": {\n        \"network\": \"xhttp\",\n        \"xhttpSettings\": {\n          \"path\": \"/\",\n          \"mode\": \"stream-one\",\n          \"xPaddingObfsMode\": true,\n          \"xPaddingPlacement\": \"header\",\n          \"xPaddingMethod\": \"tokenish\",\n          \"xPaddingHeader\": \"X-Cache-Status\"\n        },\n        \"security\": \"tls\",\n        \"tlsSettings\": {\n          \"alpn\": [\"h3\"],\n          \"certificates\": [{ \"keyFile\": \"cert/ca.key\", \"certificateFile\": \"cert/ca.crt\" }],\n          \"echServerKeys\": \"...\"\n        }\n      },\n      \"sniffing\": {\n        \"enabled\": true,\n        \"destOverride\": [\"http\", \"tls\", \"quic\"]\n      }\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"tag\": \"block-out\",\n      \"protocol\": \"freedom\",\n      \"settings\": { \"firewall\": [{ \"action\": \"block\" }] }\n    },\n    {\n      \"tag\": \"direct-out\",\n      \"protocol\": \"freedom\",\n      \"settings\": { \"firewall\": [{ \"action\": \"allow\" }] }\n    }\n  ],\n  \"routing\": {\n    \"domainStrategy\": \"IPIfNonMatch\",\n    \"rules\": [\n      {\n        \"ip\": [\"192.168.5.0/24\"],\n        \"outboundTag\": \"direct-out\"\n      },\n      {\n        \"ip\": [\n          \"10.100.0.0/22\"\n        ],\n        \"outboundTag\": \"reverse-out\"\n      }\n    ]\n  }\n}\n\n```\n\n### 客户端日志\n\n无\n\n### 服务端日志\n\n```\n2026/12/17 17:06:23.388181 [Info] infra/conf/serial: Reading config: &{Name:./config/config.json Format:json}\n2026/12/17 17:06:23.396338 [Debug] app/log: Logger started\n2026/12/17 17:06:23.425045 [Info] transport/internet/splithttp: listening QUIC for XHTTP/3 on 0.0.0.0:10070\n2026/12/17 17:06:23.425126 [Warning] core: Xray 26.11.9 started\n2026/12/17 17:06:25.044971 [Info] transport/internet/splithttp: invalid padding () length:0\n2026/12/17 17:06:27.067877 [Info] transport/internet/splithttp: invalid padding () length:0\n2026/12/17 17:06:29.069874 [Info] transport/internet/splithttp: invalid padding () length:0\n2026/12/17 17:06:31.070739 [Info] transport/internet/splithttp: invalid padding () length:0\n2026/12/17 17:06:33.073092 [Info] transport/internet/splithttp: invalid padding () length:0\n```"
     },
     {
      "number": 7679,
@@ -316,17 +349,6 @@
      "user": "earmark-halt",
      "url": "https://github.com/XTLS/Xray-core/pull/7676",
      "body": "Fixes #7106.\n\nThis applies the [64 KiB threshold suggested in #7309](https://github.com/XTLS/Xray-core/pull/7309#issuecomment-6572706934) to the per-session pipe in `app/proxyman/inbound/udp.go`. The shared 256-packet queue, buffer policy and nonblocking `DiscardOverflow` behavior are unchanged.\n\nThe regression test pauses the reader and queues 48 datagrams of 1,280 bytes. On `b813aa5f` only 13 arrived. With this change all 48 arrived in order in 100 runs with `-race`.\n\nI also ran 20 loopback trials per build on macOS using the UDP listener and a second sender. A 96-datagram burst still overflowed the pipe (52 delivered, up from 13). The second session made progress while the first was full, and the first accepted new packets after draining. The test measures queue loss during a reader pause.\n"
-    },
-    {
-     "number": 7669,
-     "title": "Windows TUN: stale localIPCache during startup can cause process routing rules to silently miss",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-12-16T09:40:31Z",
-     "updated_at": "2026-12-16T19:27:28Z",
-     "user": "yc99-gif",
-     "url": "https://github.com/XTLS/Xray-core/issues/7669",
-     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\n**Version**: `Xray 26.11.9` (`676eaf66f8f05d4d558ee7a74b4736623d3feeb9`, `go1.27.3 windows/amd64`, latest official Release; verified the relevant caching and process-matching logic is still present on `main` at `d0a99089d135baefd4dc83d57244ca0b407e6d56`)  \n**OS**: Windows 11 (running native TUN with Administrator privileges)\n\n#### Summary\n\nWhen both a tagged local proxy inbound (e.g., `mixed`/`socks` on `127.0.0.1:10808`) and a tagged native `tun` inbound are enabled, and the routing table contains a `process` rule not restricted to `tun` (such as a standard anti-loop rule `process: [\"self/\", \"xray/\"]`), startups where `socks` begins accepting requests before `tun` finishes configuring its interface IP cause **`common/net.IsLocal()` to cache a host interface address snapshot that does NOT include the newly created TUN gateway addresses (`172.18.0.1`, `fc00::172:18:0:1`) for 1 minute**.\n\nDuring that cache window, new connections originating from the missing TUN addresses silently fail to match any `process` routing rule (no rule match and no error logged). For long-lived UDP daemons using a fixed source port (for example, `tailscaled.exe` sending periodic keepalives from UDP `41641`), once the initial FullCone UDP flow falls through to the default outbound (`[tun >> proxy]`), it continues reusing that outbound even after `localIPCache` expires and refreshes.\n\n#### Distinction from Existing Issues\n\n- **Distinct from #7533**: #7533 concerns an existing TUN UDP flow outliving a closed socket and being inherited by a subsequent process. This issue concerns a **brand-new flow's initial routing decision** silently missing `process` rules due to a stale `localIPCache` populated during startup.\n- **Distinct from #6535**: #6535 logs `Unables to find local process name: common/net: not found` during Windows table lookup. Here `IsLocal()` returns `false` -> `ErrNotLocal` before the Windows TCP/UDP table is even queried, and `condition.go` suppresses logging for `ErrNotLocal`.\n\n#### Verified Minimal Reproduction Results (Matching Config & Debug Log Below)\n\nIn a single run of `Xray 26.11.9` with the minimal config below:\n\n1. **`17:33:59.725`**: `127.0.0.1:10808` (`socks`) starts listening while Wintun is still creating the adapter (`17:33:59.785 Creating adapter`).\n2. **`17:34:00.033`** (`790 ms` before `xray_tun created`): A local `CONNECT 203.0.113.1:80` request enters `socks`, evaluates rule `self-direct` (`process`), and populates `localIPCache` without `172.18.0.1`.\n3. **`17:34:00.823`–`17:34:00.865`**: `xray_tun created` -> `xray_tun up` -> `core: Xray 26.11.9 started`.\n4. **`17:34:02.962`** (~`2.9 s` after the cache write): Test process `python.exe` sends UDP from **Socket A (`172.18.0.1:45678`)** to `203.0.113.10:3478` -> misses `udp-process-direct`, falls through to **`default route` / `[tun >> proxy]`**, with **no** `Unables to find local process name` error.\n5. **`17:35:09.976`** (~`69.9 s` after the cache write, same Xray PID, same `python.exe` PID, same destination `udp:203.0.113.10:3478`): **Socket B (`172.18.0.1:45679`)** immediately logs **`Hit route rule: [udp-process-direct] so taking detour [direct]` / `[tun -> direct]`**. Meanwhile, a follow-up packet on kept-alive Socket A (`45678`) at `17:35:11` produces no new routing entry and remains bound to the earlier `proxy` flow.\n\n> Real-world impact note: This was originally encountered with `tailscaled"
     },
     {
      "number": 7675,
@@ -657,53 +679,108 @@
      "user": "dependabot[bot]",
      "url": "https://github.com/XTLS/Xray-core/pull/7641",
      "body": "Bumps [golang.org/x/net](https://github.com/golang/net) from 0.63.0 to 0.65.0.\n<details>\n<summary>Commits</summary>\n<ul>\n<li><a href=\"https://github.com/golang/net/commit/58ee280cb858adbec19a82a7ed60523faa49953b\"><code>58ee280</code></a> go.mod: update golang.org/x dependencies</li>\n<li><a href=\"https://github.com/golang/net/commit/65c284c7f939c05cc59a39ffb1ce2d420c74c273\"><code>65c284c</code></a> go.mod: update golang.org/x dependencies</li>\n<li><a href=\"https://github.com/golang/net/commit/b0d03812f6bfadbe84b13904075ed846bc851f4d\"><code>b0d0381</code></a> http2: avoid O(N^2) in trailer deduplication</li>\n<li><a href=\"https://github.com/golang/net/commit/5436351866a9b1a2d66b766e6d18fb801d1117c1\"><code>5436351</code></a> idna: update from x/text, avoid excesive work in Punycode encoding</li>\n<li><a href=\"https://github.com/golang/net/commit/fd4c9ad541370b6cd20aa7915cb34d3802ecc41c\"><code>fd4c9ad</code></a> quic: retire read-closed streams on FIN</li>\n<li>See full diff in <a href=\"https://github.com/golang/net/compare/v0.63.0...v0.65.0\">compare view</a></li>\n</ul>\n</details>\n<br />\n\n\n[![Dependabot compatibility score](https://dependabot-badges.githubapp.com/badges/compatibility_score?dependency-name=golang.org/x/net&package-manager=go_modules&previous-version=0.63.0&new-version=0.65.0)](https://docs.github.com/en/github/managing-security-vulnerabilities/about-dependabot-security-updates#about-compatibility-scores)\n\nDependabot will resolve any conflicts with this PR as long as you don't alter it yourself. You can also trigger a rebase manually by commenting `@dependabot rebase`.\n\n[//]: # (dependabot-automerge-start)\n[//]: # (dependabot-automerge-end)\n\n---\n\n<details>\n<summary>Dependabot commands and options</summary>\n<br />\n\nYou can trigger Dependabot actions by commenting on this PR:\n- `@dependabot rebase` will rebase this PR\n- `@dependabot recreate` will recreate this PR, overwriting any edits that have been made to it\n- `@dependabot show <dependency name> ignore conditions` will show all of the ignore conditions of the specified dependency\n- `@dependabot ignore this major version` will close this PR and stop Dependabot creating any more for this major version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this minor version` will close this PR and stop Dependabot creating any more for this minor version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this dependency` will close this PR and stop Dependabot creating any more for this dependency (unless you reopen the PR or upgrade to it yourself)\n\n\n</details>"
-    },
-    {
-     "number": 7662,
-     "title": "TLS/REALITY/Trojan over RAW: outer TLS records are capped at 8209 B (one per 8 KiB buffer); browsers and common servers send 16401 B",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-12-15T17:47:35Z",
-     "updated_at": "2026-12-15T19:10:38Z",
-     "user": "ve3xone",
-     "url": "https://github.com/XTLS/Xray-core/issues/7662",
-     "body": "### Integrity requirements\r\n\r\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\r\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\r\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\r\n- [x] I searched issues and did not find any similar issues.\r\n- [x] The problem can be successfully reproduced in the latest Release\r\n\r\n### Description\r\n\r\nThis follows up on #7659, which covers XHTTP and its 8218-byte records; a separate issue about the record size was welcome there. This one covers RAW.\r\n\r\nOn RAW with TLS, REALITY or Trojan, almost every full outer TLS record is 8209 bytes (8192 of data plus 17 bytes of record overhead). Chrome uploads, and the nginx, Cloudflare and Google servers it downloads from, send 16401-byte records (16384 + 17); #7659 has the same numbers on `main`. Because the size is fixed, it shows up in every bulk transfer, and an observer can match it without decrypting anything.\r\n\r\nThe cause is that `buf.Size` is 8192 and each buffer is written separately. `BufferToBytesWriter.WriteMultiBuffer` hands the buffers to `net.Buffers.WriteTo`. When the writer is not a `*net.TCPConn` (for example a crypto/tls, uTLS or REALITY conn), `net.Buffers.WriteTo` calls `Write` once per slice, so each full 8 KiB buffer becomes its own TLS record.\r\n\r\nMeasured with a 300 KB download over loopback. The counts are server-to-client application-data records:\r\n\r\n```\r\n                          main ea4ba94d                 with #7661 (695e1611)\r\nVLESS + TLS               8209 B: 34 of 46 records      8209 B: 34 of 46\r\nTrojan + TLS              8209 B: 34 of 46              8209 B: 34 of 46\r\nVLESS + REALITY           8209 B: 34 of 42              8209 B: 36 of 39\r\nVLESS + TLS + Vision      8209 B: 32 of 48              not measured\r\nREALITY + Vision (splice) already 16401 B, as reported in #7659\r\n```\r\n\r\nv26.11.9 behaves the same way: 8209 B is the dominant record size.\r\n\r\nThere are two ways to fix this, and I would like to know which one you would accept before I open a PR:\r\n\r\n1. **Raise `buf.Size` to 16384.** I measured this locally with dynamic record sizing also disabled: VLESS + TLS then sends `223 16401 16401 16401 …`, and 16401 becomes the dominant size. The cost is twice the memory per pooled buffer. I have not measured peak memory under load yet and can add a benchmark if you want this option.\r\n2. **Join buffers in `BufferToBytesWriter`** into writes of up to 16 KiB when the writer is a TLS, uTLS or REALITY conn, and leave `buf.Size` unchanged. The change is smaller, but it can only help when one read returns more than one buffer. I have not measured how often that happens, or what this option does to the records.\r\n\r\nEach side chooses its own record size, so old and new versions interoperate; I tested old ↔ new in both directions. A direction changes only once its sender is updated: the server for downloads, the client for uploads.\r\n\r\n### Reproduction Method\r\n\r\n1. Start the server and client below with `xray run -c`. The certificate is a throwaway one from `xray tls cert -domain=example.com -file=cert`; set `pinnedPeerCertSha256` to its hash from `xray tls hash --cert cert.crt`.\r\n2. Serve a file of at least 300 KB over plain HTTP on 127.0.0.1:18080 (for example `python -m http.server 18080 --bind 127.0.0.1`).\r\n3. Capture loopback traffic on the server port while you download through the client:\r\n   `dumpcap -i <loopback> -f \"tcp port 22003\" -w cap.pcapng`\r\n   `curl --socks5-hostname 127.0.0.1:12003 -o /dev/null http://127.0.0.1:18080/payload.bin`\r\n4. List the record sizes:\r\n   `tshark -r cap.pcapng -d tcp.port==22003,tls -Y \"tls.record.opaque_type==23 && tcp.srcport==22003\" -T fields -e tls.record.length`\r\n\r\nResult on `main` ea4ba94d (the first records, then the size histogram):\r\n\r"
-    },
-    {
-     "number": 7663,
-     "title": "WebSocket: data is sent in 4 KiB frames, giving 4103/4127 B (server) and 4121 B (client) TLS records; Chrome over wss:// sends 16401 B",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-12-15T18:37:50Z",
-     "updated_at": "2026-12-15T19:09:57Z",
-     "user": "ve3xone",
-     "url": "https://github.com/XTLS/Xray-core/issues/7663",
-     "body": "### Integrity requirements\r\n\r\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\r\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\r\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\r\n- [x] I searched issues and did not find any similar issues.\r\n- [x] The problem can be successfully reproduced in the latest Release\r\n\r\n### Description\r\n\r\nI know WebSocket is deprecated in favour of XHTTP. I am filing this anyway because it is still widely deployed behind CDNs. If you would rather not touch WS at all, feel free to close it.\r\n\r\nSince #7539, a Chrome-fingerprinted WSS ClientHello has the same JA4 prefix as real Chrome over wss:// (`t13d1516h1_8daaf6152771`). The record layer after the handshake still does not. Xray writes WebSocket data in 4 KiB frames, and each frame becomes its own TLS record:\r\n\r\n```\r\nmain ea4ba94d, VLESS + WS + TLS, loopback   records (count)\r\ndownload, server → client (300 KB)          4127 (36), 4103 (36)\r\nupload, client → server (2 MB)              4121 (487)\r\n\r\nChrome 159.0.8154.58 over wss:// to a local server, same machine\r\nupload, browser → server (2 MB)             16401 (256)\r\n```\r\n\r\nThe Chrome reference is a page that calls `ws.send()` with 64 KiB binary messages to a local wss:// server (Python `websockets` with OpenSSL). Chrome sends full 16 KiB records, as it does over HTTPS.\r\n\r\nThe cause is the gorilla write buffer. `connection.Write` sends each 8 KiB `buf.Buffer` as one message, and gorilla can only fit 4 KiB of it into its buffer:\r\n\r\n- **Client.** The dialer sets `WriteBufferSize` to `4 * 1024` (`transport/internet/websocket/dialer.go`). `WriteMessage` goes through `NextWriter`, which flushes one frame each time the buffer fills, so the message leaves as two 4096 B frames. Each one is a TLS record of 4096 + 8 (masked header) + 17 = 4121 B.\r\n- **Server.** The upgrader leaves `WriteBufferSize` at 0 (`hub.go`). In that case gorilla reuses the 4096 B buffer of the hijacked `net/http` `bufio.Writer` (`server.go:199`). The server's fast path writes one frame in two `Write` calls: the header plus the 4082 B that fit the buffer (4096 − 14 B reserved for the header), then the remaining 4110 B. That gives TLS records of 4 + 4082 + 17 = 4103 B and 4110 + 17 = 4127 B.\r\n\r\nA local build with these changes sends 16401-byte records in both directions on WS (download `16401 × 17`, upload `16401 × 122`):\r\n\r\n- gorilla read/write buffers raised to 16 KiB on both the dialer and the upgrader;\r\n- frames cut so that the frame header plus payload is exactly 16384 bytes (16380 B payload from the server, 16376 B masked payload from the client), so that every frame fills exactly one TLS record;\r\n- any remainder carried into the next write and flushed on a short write or on `Close`.\r\n\r\nRaising the buffer size alone is not enough. A 16 KiB buffer holding a frame header and 16 KiB of payload becomes one 16401 B record plus a small tail record, and with `buf.Size = 8192` each 8 KiB `Write` still becomes its own frame of about 8 KiB. So the full fix depends on #7662. I can send a PR once the direction there is settled.\r\n\r\nThe result is still standard WebSocket frames, and each side sizes only what it sends, so the peer needs no changes. I only tested patched against patched for WS, though.\r\n\r\n### Reproduction Method\r\n\r\n1. Start the server and client below with `xray run -c`. The certificate is a throwaway one from `xray tls cert -domain=example.com -file=cert`; set `pinnedPeerCertSha256` to its hash from `xray tls hash --cert cert.crt`.\r\n2. Run an HTTP server on 127.0.0.1:18080 that serves a file of at least 300 KB, and one on 127.0.0.1:18082 that accepts a POST body.\r\n3. Capture loopback traffic on the server port and transfer data through the client:\r\n   `dumpcap -i <loopback"
-    },
-    {
-     "number": 7660,
-     "title": "Router: Keep outbounds eligible when burst samples expire",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-15T16:03:20Z",
-     "updated_at": "2026-12-15T16:26:47Z",
-     "user": "earmark-halt",
-     "url": "https://github.com/XTLS/Xray-core/pull/7660",
-     "body": "Fixes #7653\n\nWhen both the outbound probe and the connectivity check fail,\nburstObservatory skips the sample. Once all previous samples expire,\nit reports Alive=false with HealthPing.All=0.\n\nBoth roundRobin and random interpret this as a failed outbound\nand switch to fallbackTag, even though no probe has established\nthat the outbound is unreachable.\n\n## Changes\n\n- Treat an empty burst measurement window the same as an\n  unobserved outbound at startup.\n- Share the candidate filtering logic between roundRobin and random.\n- Preserve fallback behavior when all valid samples have failed.\n- Leave regular observatory behavior and the metrics API unchanged.\n\n## Verification\n\nReproduced on main (ea4ba94d) using the loopback scenario from\nthe issue, extended to cover confirmed failure and recovery.\n\n| Scenario | Before | After |\n| --- | --- | --- |\n| Successful probe | primary | primary |\n| Before expiration (59s) | primary | primary |\n| After expiration (61s) | fallback | primary |\n| Confirmed probe failure | fallback | fallback |\n| Recovery | primary | primary |\n\nAdded a regression test covering both balancing strategies.\n\n- Regression test fails on main and passes 50 consecutive runs\n  with the race detector enabled.\n- Router and observatory packages pass with -race.\n- Full suite excluding TestECHDial passes with 2,099 tests\n  passed and 4 skipped on darwin/arm64.\n- TestECHDial encounters the same DNS timeout on main.\n- Formatting and protobuf checks pass.\n"
-    },
-    {
-     "number": 7658,
-     "title": "https+local  Failed to lookup ip",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-12-15T13:23:43Z",
-     "updated_at": "2026-12-15T13:52:46Z",
-     "user": "YuChow9527",
-     "url": "https://github.com/XTLS/Xray-core/issues/7658",
-     "body": "`2026/12/15 21:14:58.381256 [Info] app/dns: failed to lookup ip for domain sgshort.wechat.com at server DOHL//223.5.5.5 in parallel query mode > features/dns: empty response\n2026/12/15 21:14:58.381263 [Info] app/dns: failed to lookup ip for domain sgshort.wechat.com at server DOHL//doh.pub in parallel query mode > features/dns: empty response\n`\n\nIn build dns server cannot set https+local or udp+local,only https or udp works.\nenv: docker + host + root user\nmy client config:\n```\n \"dns\": {\n    \"tag\": \"DNS_Server\",\n    \"queryStrategy\": \"UseIPv4\",\n    \"enableParallelQuery\": true,\n    \"skipFallback\": false,\n    \"disableCache\": false,\n    \"servers\": [\n      \"https://8.8.8.8/dns-query\",\n      \"https://1.1.1.1/dns-query\",\n      {\n        \"address\": \"https+local://223.5.5.5/dns-query\",\n        \"skipFallback\": true,\n        \"domains\": [\n          \"geosite:cn\"\n        ],\n        \"expectIPs\": [\n          \"geoip:cn\"\n        ]\n      },\n      {\n        \"address\": \"https+local://doh.pub/dns-query\",\n        \"skipFallback\": true,\n        \"domains\": [\n          \"geosite:cn\"\n        ],\n        \"expectIPs\": [\n          \"geoip:cn\"\n        ]\n      }\n    ]\n  },\n```\n````\n    {\n      \"tag\": \"Direct\",\n      \"protocol\": \"freedom\",\n      \"settings\": {\n        \"userLevel\": 0,\n        \"finalRules\": [\n          {\n            \"action\": \"allow\",\n            \"ip\": [\n              \"geoip:private\",\n              \"127.0.0.1\"\n            ]\n          }\n        ]\n      },\n      \"streamSettings\": {\n        \"sockopt\": {\n          \"domainStrategy\": \"UseIPv4\",\n          \"tcpFastOpen\": true\n        }\n      }\n    },\n````\nonly without \"local\" DNS works.without local,xray using first outbound to connect dns server.\n\n<img width=\"735\" height=\"139\" alt=\"image\" src=\"https://github.com/user-attachments/assets/72cf5b46-8072-4fc9-8dde-ab8cfe6e3ca1\" />"
     }
    ],
    "comments": [
+    {
+     "id": 7814532099,
+     "issue": 7543,
+     "issue_title": "Config, API: Remove Protobuf config layer and replace gRPC API with HTTP/JSON API",
+     "created_at": "2026-12-17T17:24:41Z",
+     "user": "RPRX",
+     "url": "https://github.com/XTLS/Xray-core/pull/7543#issuecomment-7814532099",
+     "body": "@ImMohammad20000 我们会给出迁移指南，主要是留着 pb 转换层~~感觉太屎了~~，另外现在的 API 绕过了 Xray JSON 配置检查\r\n\r\n@Jasper344612 https://t.me/projectXtls/1829 不过说实话像浏览器的路子也就 XTLS、XHTTP/XDRIVE/XDNS 这些 HTTP-based 几乎没别的了，“每人不同协议”仅适用于以前的黑名单过滤而不适用于以后的“检查流量符合浏览器”的白名单，也就调整下填充\r\n\r\n~~最近代理圈冒出很多第三方“自研”Rust core 也给我看麻了，AI 进化了现在谁都能“自研”了，不如大大方方说明就是完全 AI 跑的~~"
+    },
+    {
+     "id": 7813463020,
+     "issue": 7685,
+     "issue_title": "[Long-term Proposal] Compatibility & TLS fingerprint considerations for Cloudflare's upcoming Merkle Tree Certificates (MTC) in REALITY",
+     "created_at": "2026-12-17T16:50:47Z",
+     "user": "RPRX",
+     "url": "https://github.com/XTLS/Xray-core/issues/7685#issuecomment-7813463020",
+     "body": "不咋影响传统 REALITY 但影响 pqv，不过应该可以研究一下它的思路、做出新的设计"
+    },
+    {
+     "id": 7813049404,
+     "issue": 7543,
+     "issue_title": "Config, API: Remove Protobuf config layer and replace gRPC API with HTTP/JSON API",
+     "created_at": "2026-12-17T16:37:43Z",
+     "user": "Jasper344612",
+     "url": "https://github.com/XTLS/Xray-core/pull/7543#issuecomment-7813049404",
+     "body": "@RPRX 说说我的看法吧，我也是高强度使用 claude gpt gemini的，AI 现在的生产力真的高的离谱，~而且真的人类架构大大限制了他们的发挥~，但是由于AI处理文件的方式还是部分读取 ~以及屎一样的压缩机制~ ，我也无法完全相信AI（不过在很大程度上，我觉得只要架构是人类可以理解的就行，这样保守派和激进派都可以参与维护），至少在这个时候维护 **人类架构** 还是有必要的\r\n\r\n不过我觉得AI翻译rust可以，AI原样的翻译功能我认为很难出错了，~加上rust的安全~，BTW，总有一天回到AI全面取代我们coding的，~毕竟未来的防火墙会是 vibe firewall，我们也要用vibe的力量来对抗他~ 尤其是现在其实每个人都可以使用不同的协议，以后就是百花齐放了，留好其他人的vibe说明/接口也是极好的\r\n\r\n~NOT SUPPORT CHINA~"
+    },
+    {
+     "id": 7812988008,
+     "issue": 7681,
+     "issue_title": "REALITY: serverNames 逐字节匹配，不支持大小写不敏感及更多 SNI 形式",
+     "created_at": "2026-12-17T16:35:46Z",
+     "user": "RPRX",
+     "url": "https://github.com/XTLS/Xray-core/issues/7681#issuecomment-7812988008",
+     "body": "Project X 群里转发那些我也看了，我的理念一直是服务端应规定客户端协议行为，翻 2023 年 issue 回复说过很多，~~人们太热情致使文章难产了~~\n\n服务端方便加检查的一定会加检查，以防某个客户端/用户不小心乱搞害了服务端，就比如 XHTTP 服务端检查 padding 符合服务端规定的范围"
+    },
+    {
+     "id": 7812582051,
+     "issue": 7543,
+     "issue_title": "Config, API: Remove Protobuf config layer and replace gRPC API with HTTP/JSON API",
+     "created_at": "2026-12-17T16:22:12Z",
+     "user": "ImMohammad20000",
+     "url": "https://github.com/XTLS/Xray-core/pull/7543#issuecomment-7812582051",
+     "body": "replacing this is not a good idea so many panels apps and clients is depends on it but if you are  serious about it its better to add a swagger ui like so clinets can generate codes from them it will help them to migrate faster"
+    },
+    {
+     "id": 7812040644,
+     "issue": 7681,
+     "issue_title": "REALITY: serverNames 逐字节匹配，不支持大小写不敏感及更多 SNI 形式",
+     "created_at": "2026-12-17T16:05:26Z",
+     "user": "n-yarvex",
+     "url": "https://github.com/XTLS/Xray-core/issues/7681#issuecomment-7812040644",
+     "body": "Figures... alr den"
+    },
+    {
+     "id": 7811883401,
+     "issue": 7543,
+     "issue_title": "Config, API: Remove Protobuf config layer and replace gRPC API with HTTP/JSON API",
+     "created_at": "2026-12-17T15:57:43Z",
+     "user": "RPRX",
+     "url": "https://github.com/XTLS/Xray-core/pull/7543#issuecomment-7811883401",
+     "body": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7772704947 ，下个月这个 PR 除了清掉 pb、重新设计 API，把文件夹结构也重组一下吧，主要集中在 core、infra、main\r\n\r\n另外这两天我一直在想一件事，或者说在做一个决定，以前常说用 AI 把 Xray 翻译到 Rust https://github.com/XTLS/Xray-core/pull/6139#issuecomment-4525195265 甚至一步到位实现 NEXT 架构，~~懒得找链接~~，还有些好处比如可以直接调 BoringSSL 等也说过，只是有个问题：当前的 Go 代码库要不要留？我觉得如果没有这几波重构我真想弃疗了~~但又不太舍得~~，这几波重构让我觉得又可以以 Go 代码库为基础、NEXT 架构也在此实现，Rust 仅作为 AI 的翻译目标、保持与每一版 Go Xray-core 的 ABI 兼容，即兼容配置文件、API，~~或者连 bug 都兼容~~，用户使用或下游依赖可以直接拿来平替 Go 版，毕竟 Go 代码对人类而言好读好写，而 Rust 的编译器检查更适合让 AI 去写、过了编译就没啥大问题，~~我知道最近针对各个项目都已经有第三方这么干了，我的意思是官方整活，下个月 Xray 直接变成 Go+Rust 仓库~~\r\n\r\n并且我隐隐觉得 AI 很快就会全面超越人类，人类限制 AI 太多才是短板，https://github.com/XTLS/Xray-core/issues/7419#issuecomment-7067878895 说架构不能纯 AI 意思是若完全放飞 AI 则人类程序员难以接手，所以这几波架构重构都是在人类高度监督、指导下的进行的，但根源是人类还是想接手，AGI 时代或许人类放弃完全接手，只确立各方面理念、各种安全策略、写核心加密、监督协议标准等即可 https://github.com/XTLS/Xray-core/pull/6773#issuecomment-5755516423 ，其它的完全交给 AI 成果更好、~~大力压榨出奇迹~~，所以以我们相较于其他人的知识经验优势~~指导~~出一个几乎纯 AI 的 Rust core 也算是初步尝试，大概一段时间后它就不再是只兼容人类 Go core 功能，而是以效率优势提前实现一些功能、反过来带动 Go core 的发展\r\n\r\n~~算了不演了，虽然现在 AI 写代码 be like https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7274197088 ，但我就是觉得 AI 会很快完全超越人类，但在不同人手中亦有区别~~"
+    },
+    {
+     "id": 7810225390,
+     "issue": 7669,
+     "issue_title": "Windows TUN: stale localIPCache during startup can cause process routing rules to silently miss",
+     "created_at": "2026-12-17T15:04:27Z",
+     "user": "yc99-gif",
+     "url": "https://github.com/XTLS/Xray-core/issues/7669#issuecomment-7810225390",
+     "body": "@Fangliding 补充澄清一下，这边并没有用 API（`adi`）动态添加 TUN，那个只是 #7675 作者在 Linux 上为了模拟竞态自己写的复现方式。原 issue 的复现和实际遇到的都是最普通的静态配置冷启动（例如 v2rayN 默认同时启用 `mixed`/`socks` 和原生 `tun`）。\n\n触发原因也不是运行中途外部新增网卡，而是 Xray 自身启动流程里的竞态：入站启动时遍历 `taggedHandlers` map 顺序随机，`socks` 可能比 `tun` 先开始监听并接到本机请求，在 `xray_tun` 配好地址、甚至 `core: Xray started` 日志还没打出来之前，就把 `localIPCache` 缓存成不含 TUN 地址的快照锁死 1 分钟。\n\n像 `tailscaled.exe` 这类固定源端口持续发包的 UDP 进程，只要在这个冷启动窗口里错过一次 `process` 规则落到默认代理，即使 1 分钟后缓存刷新，已建好的 FullCone UDP 流也会一直粘在代理出站上切不回直连。\n\n怕是因为 #7675 里的 `api adi` 复现写法造成误解，所以专门说明一下；如果静态配置冷启动时的 TUN 地址缓存也不计划处理的话完全理解，感谢回复。"
+    },
+    {
+     "id": 7809684830,
+     "issue": 7680,
+     "issue_title": "服务端使用git中8822721版本，会不停的输出transport/internet/splithttp: invalid padding () length:0",
+     "created_at": "2026-12-17T14:46:36Z",
+     "user": "RPRX",
+     "url": "https://github.com/XTLS/Xray-core/issues/7680#issuecomment-7809684830",
+     "body": "测一下是哪个 commit 开始出的问题"
+    },
+    {
+     "id": 7809404710,
+     "issue": 7681,
+     "issue_title": "REALITY: serverNames 逐字节匹配，不支持大小写不敏感及更多 SNI 形式",
+     "created_at": "2026-12-17T14:36:50Z",
+     "user": "RPRX",
+     "url": "https://github.com/XTLS/Xray-core/issues/7681#issuecomment-7809404710",
+     "body": "REALITY 服务端规定了客户端该怎么填 SNI 等事项，服务端写什么客户端就得发什么、不能擅自改大小写，**且若目标网站处理不同也会有差异**\n\n并且真实的 Chrome、Firefox、Safari 等浏览器似乎只会发出小写 SNI，**客户端不该随意修改预设浏览器指纹**，“允许大写 SNI”仅作为特殊 trick"
+    },
+    {
+     "id": 7808281075,
+     "issue": 7680,
+     "issue_title": "服务端使用git中8822721版本，会不停的输出transport/internet/splithttp: invalid padding () length:0",
+     "created_at": "2026-12-17T13:58:08Z",
+     "user": "arlequinfei",
+     "url": "https://github.com/XTLS/Xray-core/issues/7680#issuecomment-7808281075",
+     "body": "从新试了下，只有这样时会出现问题，\n```josn\n        \"xhttpSettings\": {\n          // 其他字段\n          \"xPaddingHeader\": \"Referer\",\n          \"xPaddingPlacement\": \"queryInHeader\"\n        },\n```\n而这样时不会\n```json\n        \"xhttpSettings\": {\n          // 其他字段\n          \"xPaddingPlacement\": \"header\",\n          \"xPaddingHeader\": \"X-Cache-Status\"\n        },\n```\nissue 已修改"
+    },
     {
      "id": 7795352915,
      "issue": 7532,
@@ -1425,501 +1502,6 @@
      "body": "https://github.com/XTLS/Xray-core/issues/7659#issuecomment-7747414127"
     },
     {
-     "id": 7747532290,
-     "issue": 7659,
-     "issue_title": "XHTTP: h2 records on the wire compared to Chrome, WINDOW_UPDATE on every read and 8 KiB DATA",
-     "created_at": "2026-12-15T19:42:04Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7659#issuecomment-7747532290",
-     "body": "~~uTLS 只模拟 CH 指纹不管其它的，不然 DynamicRecordSizing 早默认 true 了，且别再依赖 uTLS 了吧维护堪忧，REALITY 库已经自己搞一套了~~"
-    },
-    {
-     "id": 7747446673,
-     "issue": 7659,
-     "issue_title": "XHTTP: h2 records on the wire compared to Chrome, WINDOW_UPDATE on every read and 8 KiB DATA",
-     "created_at": "2026-12-15T19:38:54Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/issues/7659#issuecomment-7747446673",
-     "body": "close notify 这种问题不应该归utls管么"
-    },
-    {
-     "id": 7747414127,
-     "issue": 7659,
-     "issue_title": "XHTTP: h2 records on the wire compared to Chrome, WINDOW_UPDATE on every read and 8 KiB DATA",
-     "created_at": "2026-12-15T19:37:42Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7659#issuecomment-7747414127",
-     "body": "@Fangliding 先加码到 https://github.com/XTLS/Xray-core/pull/7661 吧先不管 Firefox，另外你可以测一下 https://github.com/XTLS/REALITY/pull/50 ，完整模拟 Chrome、Firefox 的网络栈是项系统性工程\n\n另外关于你提到的 RAW，WSS，首先我们当然知道所有传输层都有问题 https://github.com/XTLS/Xray-core/issues/7536#issuecomment-7287293495 ，目前 XHTTP 正好开始搞了就先处理基于 HTTPS 的"
-    },
-    {
-     "id": 7747035043,
-     "issue": 7659,
-     "issue_title": "XHTTP: h2 records on the wire compared to Chrome, WINDOW_UPDATE on every read and 8 KiB DATA",
-     "created_at": "2026-12-15T19:24:18Z",
-     "user": "ve3xone",
-     "url": "https://github.com/XTLS/Xray-core/issues/7659#issuecomment-7747035043",
-     "body": "One more Chrome-vs-Xray difference for this track. It is in the TLS layer, so it is not tied to one transport; I measured it on RAW with `security: \"tls\"`.\n\nChrome closes a TLS connection with a bare TCP FIN and does not send `close_notify`. Firefox does send it. Xray's uTLS client sends it whatever the fingerprint, so a connection that opens with a Chrome ClientHello closes the Firefox way: a 19 B record (2 B alert + 1 B content type + 16 B tag) right before the client's FIN.\n\n```\nbrowser sessions to google.com    connections                       client sent close_notify\nChrome 156                        56                                0  (including the 6 where the server sent close_notify first)\nFirefox 151                       15 used, then closed by client    15\n\nXray v26.11.9 and main ea4ba94d, VLESS + RAW + TLS, default chrome fingerprint:\n  server close_notify, server FIN, client close_notify (19 B), client FIN\n```\n\nThis is the case described in https://github.com/XTLS/Xray-core/pull/7661#issuecomment-7746094809: the fingerprint says Chrome, but the record stream does not match it.\n\n`UConn.SuppressCloseNotify()` from #6834 already closes the Chrome way, with no alert. Enabling it for Chromium fingerprints would fix this. I only measured Chrome and Firefox.\n"
-    },
-    {
-     "id": 7746995412,
-     "issue": 7613,
-     "issue_title": "XHTTP: Allow using a custom HTTP/2 transport",
-     "created_at": "2026-12-15T19:22:51Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7613#issuecomment-7746995412",
-     "body": "@JkLondon 你这个 PR 现在成很多事项的前置 PR 了，尽快更新代码"
-    },
-    {
-     "id": 7746661811,
-     "issue": 7662,
-     "issue_title": "TLS/REALITY/Trojan over RAW: outer TLS records are capped at 8209 B (one per 8 KiB buffer); browsers and common servers send 16401 B",
-     "created_at": "2026-12-15T19:10:38Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7662#issuecomment-7746661811",
-     "body": "https://github.com/XTLS/Xray-core/issues/7663#issuecomment-7746642503"
-    },
-    {
-     "id": 7746642503,
-     "issue": 7663,
-     "issue_title": "WebSocket: data is sent in 4 KiB frames, giving 4103/4127 B (server) and 4121 B (client) TLS records; Chrome over wss:// sends 16401 B",
-     "created_at": "2026-12-15T19:09:57Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7663#issuecomment-7746642503",
-     "body": "已经有人开了独立 issue 作为这类问题的 track https://github.com/XTLS/Xray-core/issues/7659 ，不要 spam issue，一个传输层开一个没完没了了"
-    },
-    {
-     "id": 7746094809,
-     "issue": 7661,
-     "issue_title": "Disable DynamicRecordSizing and apply 30s tls handshake timeout",
-     "created_at": "2026-12-15T18:50:14Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7661#issuecomment-7746094809",
-     "body": "对gotls不应用才是合理的 如果你持有go的指纹却发送与之不符的record流本身就是特征 其他许多考虑都基于这个条件"
-    },
-    {
-     "id": 7744338259,
-     "issue": 7661,
-     "issue_title": "Disable DynamicRecordSizing and apply 30s tls handshake timeout",
-     "created_at": "2026-12-15T17:47:33Z",
-     "user": "ve3xone",
-     "url": "https://github.com/XTLS/Xray-core/pull/7661#issuecomment-7744338259",
-     "body": "Thanks for this. I built this branch (695e1611) and compared it with `main` (ea4ba94d): VLESS over RAW on loopback, a 300 KB download, and the lengths of the server-to-client application-data records in the order they were sent.\n\n```\n                  main ea4ba94d                                this PR 695e1611\nVLESS + REALITY   4129 223 2389 3575 2279 5947 2279 8209 …     4130 223 8209 8209 8209 …\nVLESS + TLS       223 2389 3575 2279 5947 2279 8209 …          223 2389 3575 2279 5947 2279 8209 …\nTrojan + TLS      221 2389 3575 2279 5947 2279 8209 …          221 2389 3575 2279 5947 2279 8209 …\n```\n\nThe ladder is gone for REALITY, but it is still there for `\"security\": \"tls\"`. The TLS server, and the client when it uses crypto/tls instead of uTLS, get their config from `GetTLSConfig` in `transport/internet/tls/config.go`, which this PR does not touch. crypto/tls therefore still caps the n-th record at `n × 1186 + 17` bytes for the first 128 KiB (2389 = 2 × 1186 + 17, 3575 = 3 × 1186 + 17, 5947 = 5 × 1186 + 17).\n\nSetting `DynamicRecordSizingDisabled: true` in both `tls.Config` literals in `GetTLSConfig` removes it there as well. A local build with that change sends `223 16401 16401 …` from the TLS inbound. That build also has `buf.Size = 16384`, hence 16401 rather than 8209.\n"
-    },
-    {
-     "id": 7742534307,
-     "issue": 7647,
-     "issue_title": "Reduce peak memory usage when building the GeoSite index on mobile",
-     "created_at": "2026-12-15T16:46:55Z",
-     "user": "EvrkMs",
-     "url": "https://github.com/XTLS/Xray-core/issues/7647#issuecomment-7742534307",
-     "body": "@4RH1T3CT0R7 \n\nThanks for sharing your prototype! I spent some time experimenting with your implementation and tried both of your suggestions.\n\nI kept a single MphMatcherGroup, removed the separate compact builder and conversion path, and left GeoIP out of this experiment.\n\nThe interesting part was that hashing per bucket alone barely affected peak memory. On ru-blocked-all, the heap had already reached 79 MiB while growing the record offsets, and then almost reached it again when copying the arena in seal.\n\nTo get closer to 50 MiB, I also changed how the arena capacity is estimated and moved duplicate handling into individual buckets. That brought the peak down from 79.32 to 51.73 MiB, with retained heap after GC staying at 40.66 MiB.\n\nI put together a [draft PR on my fork](https://github.com/EvrkMs/Xray-core/pull/3) based directly on your branch, so you can see exactly what I changed and why.\n\nI'm still unsure whether the additional complexity is justified, particularly the extra pass over the protobuf field headers. There are also some performance trade-offs documented in the draft.\n\nI'd really appreciate your thoughts on this approach and whether you see a simpler way to achieve similar results.\nПеревод"
-    },
-    {
-     "id": 7742418022,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T16:43:07Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7742418022",
-     "body": "~~并且根据目前的新结构，ctx 有些地方可能能被简化（少些 key），或者说又可以简化一些获取别层资源的写法，最后再看一下~~"
-    },
-    {
-     "id": 7742296192,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T16:39:02Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7742296192",
-     "body": "等下还有件事，我感觉由于 finalmask 里被传进 ctx 了，有些可能会有 gRPC 那个问题，得检查下，然后 ctx 重新出一份我看下"
-    },
-    {
-     "id": 7741950535,
-     "issue": 7653,
-     "issue_title": "roundRobin switches to fallbackTag when the last burstObservatory sample expires",
-     "created_at": "2026-12-15T16:27:26Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/issues/7653#issuecomment-7741950535",
-     "body": "https://github.com/XTLS/Xray-core/pull/7660#issuecomment-7741931101"
-    },
-    {
-     "id": 7741931101,
-     "issue": 7660,
-     "issue_title": "Router: Keep outbounds eligible when burst samples expire",
-     "created_at": "2026-12-15T16:26:46Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7660#issuecomment-7741931101",
-     "body": "如果探测失败切fallback就切吧 我觉得没啥问题啊"
-    },
-    {
-     "id": 7741734800,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T16:20:12Z",
-     "user": "SWTerr",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7741734800",
-     "body": "@Jasper344612 又不是造飞机火箭，梭哈就行了"
-    },
-    {
-     "id": 7741724395,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T16:19:51Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7741724395",
-     "body": "> ~应该没问题了，我也力竭了，开始合并~\r\n\r\n~~51个commit~~"
-    },
-    {
-     "id": 7741680468,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T16:18:23Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7741680468",
-     "body": "~~应该没问题了，我也力竭了，开始合并~~"
-    },
-    {
-     "id": 7740007319,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T15:24:37Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7740007319",
-     "body": "\r\n 改好了，这个internet/合并可能有点激进，你看看：\r\n 1. **保留了 `effectiveListener` / `DefaultListener`**（不影响 NG 替换），把 `transport/internet/` 根目录 31 个非测试非 pb 文件合并精简到了 **15 个**（删掉 16 个零碎小文件）：\r\n    - 核心 7 个：`config.go`（合入 `memory_settings.go`）、`dialer.go`（合入 `dns_skip.go` + `happy_eyeballs.go`）、`system_dialer.go`、`system_listener.go`（合入 `tcp_hub.go` + `filelocker.go`）、`finalmask.go`、`header.go`（合入 `internet.go`）、`sockopt.go`（合入 `origdest.go`）\r\n    - 平台 8 个：`sockopt_{linux,darwin,freebsd,openbsd,windows,other}.go`（合入各自 `origdest_*.go` + `packet_hub_*.go`）和 `filelocker_{other,windows}.go`\r\n 2. **精简 `finalmask`**：删掉了全仓未用的 `finalmask.ListenConfig`、`WrapPacketConnServer` 的两个无用参数、无 TCP 实现的 `HandleDial()` 判断、以及 `TcpMaskConn()` 空标记方法；`finalmask.go` 合并了重复的 UDP Header 组装和 Listener 断言并预计算 `headerSize`。\r\n"
-    },
-    {
-     "id": 7739728476,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T15:15:32Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7739728476",
-     "body": "马上改"
-    },
-    {
-     "id": 7739581419,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T15:10:47Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7739581419",
-     "body": "等下不太对，NG 那个替换就是改 effectiveListener，那我改个要求，重组下 internet 文件夹下的独立文件吧，别分那么多文件"
-    },
-    {
-     "id": 7739447768,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T15:06:28Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7739447768",
-     "body": "finalmask.go 虽然承担了很多重任但新代码看着眼花了，能不能简化一下？另外新代码有没有一些没用的 interface？该删就删"
-    },
-    {
-     "id": 7739412462,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T15:05:20Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7739412462",
-     "body": "> ~今天起到月底会经常发版，原因之一是为了把这三波重构先稳定下来，这个 PR 算两波，一 ctx 二底层传输，不过也不太能拆开~\r\n\r\n拆开就改不了了，改这里影响那里的\r\n\r\n这周接下来几天不太能经常上线了，这个[tls](https://github.com/XTLS/REALITY/pull/50#issue-6977898993)可以先看看"
-    },
-    {
-     "id": 7739242773,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T14:59:51Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7739242773",
-     "body": " @RPRX 测完了，应该没问题\r\n \r\n> 实测完 XHTTP XMUX（VLESS + XHTTP + TLS H2），单连接、多连接、并发扩容、轮换淘汰、上下行分离、多出站隔离和移除清理全部符合预期：\r\n> 1. `stream-one` / `packet-up`（`maxConnections: 1`）：6 条并发流复用 1 条物理 H2 连接，`RemoveHandler` 后关闭。\r\n> 2. `maxConnections: 3`：9 条流精确复用 3 条物理 H2 连接，`RemoveHandler` 后 3 条全关。\r\n> 3. `maxConcurrency: 2`：5 条同时并发流自动扩容到 3 条物理连接，`RemoveHandler` 后全关。\r\n> 4. `cMaxReuseTimes: 2`：5 条流轮换使用 3 条物理连接，旧连接淘汰即关，`RemoveHandler` 后归零。\r\n> 5. `stream-up` + 独立 `DownloadSettings`：上下行各自复用 1 条物理连接，移除出站后两条一起关。\r\n> 6. 两个出站指向同一目标时 XMUX 池完全隔离，移除一个不影响另一个继续复用。\r\n"
-    },
-    {
-     "id": 7739213984,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T14:58:53Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7739213984",
-     "body": "~~今天起到月底会经常发版，原因之一是为了把这三波重构先稳定下来，这个 PR 算两波，一 ctx 二底层传输，不过也不太能拆开~~"
-    },
-    {
-     "id": 7738982965,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T14:51:10Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7738982965",
-     "body": "> @Jasper344612 差不多是最简了~终于爽了~，你实测一下 XHTTP XMUX 符合预期，~不确定会不会有新 bug，交给 release 众测吧~\r\n\r\n~~他们的得再改几天了~~"
-    },
-    {
-     "id": 7738952082,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T14:50:09Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7738952082",
-     "body": "> Thanks, Jasper. I’d keep `UDPDispatcher` in `app/routing` for this PR. A follow-up can migrate the remaining callers from `routing.Dispatcher.Dispatch` to `DispatchLink`, including the call inside `UDPDispatcher`. Where the callers already have packet readers and writers, we can pass those directly and remove the extra pipes and reply loop.谢谢你，贾斯珀。我会把 `UDPDispatcher` 放在`应用/路由`里，用于这个 PR。后续操作可以将剩余的呼叫者从路由中迁移`出来。Dispatcher.Dispatch` 到 `DispatchLink`，包括 `UDPDispatcher` 内部的呼叫。如果调用方已经有数据包读写器，我们可以直接传递这些，去除额外的管道和响应环。\r\n> \r\n> If we want to remove `UDPDispatcher` in this PR, I’d do the caller changes and remove the relay here together.如果我们想在这个 PR 中移除 `UDPDispatcher`，我会同时进行呼叫器更改并移除中继。\r\n\r\n你看这个pr现在的代码吧\r\n~~这个快合并了~~"
-    },
-    {
-     "id": 7738823411,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T14:45:52Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7738823411",
-     "body": "@Jasper344612 差不多是最简了~~终于爽了~~，你实测一下 XHTTP XMUX 符合预期，~~不确定会不会有新 bug，交给 release 众测吧~~"
-    },
-    {
-     "id": 7738586508,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T14:37:56Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7738586508",
-     "body": "~~已经后悔没有在合并这个 PR 前合并其它 PR 了，因为我本来想尽快合并这个以便新 PR base，现在感觉要吃一堆 conflict~~"
-    },
-    {
-     "id": 7738359104,
-     "issue": 7613,
-     "issue_title": "XHTTP: Allow using a custom HTTP/2 transport",
-     "created_at": "2026-12-15T14:30:22Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/pull/7613#issuecomment-7738359104",
-     "body": "@RPRX uTLS sends it too, the same 186 bytes as chrome and as the quic parrot, the first bytes are identical. but over tcp google still sends the whole chain to it, www.google.com, www.googleapis.com and drive.google.com all came with WR2 and the root. so it looks like google leaves the intermediate out only over quic. couldn't check quic myself, udp 443 doesn't get out from here\n"
-    },
-    {
-     "id": 7738332161,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T14:29:26Z",
-     "user": "svlavr",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7738332161",
-     "body": "Thanks, Jasper. I’d keep `UDPDispatcher` in `app/routing` for this PR. A follow-up can migrate the remaining callers from `routing.Dispatcher.Dispatch` to `DispatchLink`, including the call inside `UDPDispatcher`. Where the callers already have packet readers and writers, we can pass those directly and remove the extra pipes and reply loop.\n\nIf we want to remove `UDPDispatcher` in this PR, I’d do the caller changes and remove the relay here together."
-    },
-    {
-     "id": 7738306707,
-     "issue": 7659,
-     "issue_title": "XHTTP: h2 records on the wire compared to Chrome, WINDOW_UPDATE on every read and 8 KiB DATA",
-     "created_at": "2026-12-15T14:28:34Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7659#issuecomment-7738306707",
-     "body": "~~那你先开个 PR 把 uTLS、REALITY 的都关掉吧，是不是就和 C 写的那些 TLS 实现一致了，XHTTP 先把静态特征处理完吧，Vision 倒是直接穿透~~"
-    },
-    {
-     "id": 7738237943,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T14:26:16Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7738237943",
-     "body": "\r\n `udp_dispatcher.go` 从 `transport/internet` 拆走了（通用 UDP 路由派发归 `app/routing/udp.go`，`core.DialUDP` 的 `PacketConn` 适配收回 `core/functions.go`，顺手修了 `Close` / `Payload.Release` / `Mutex`）。\r\n\r\n 最新出入站链路说明：\r\n\r\n ### 1. 出站（Dial）\r\n - **构造与生命周期**：`outbound.Handler` 构造时直接实例化自己的 `Transport`（`NewDialer(h.Ctx, mss)`），配置和复用池全部归实例持有（`gRPC` / `XHTTP` / `Hysteria` 的全局连接池 map 与 `AfterFunc` 驱逐已全部删掉）；出站 `Close()` 时同步关闭 `Proxy` 和 `Transport`；`Dispatch()` 入口统一处理 `SetOutboundGateway`。\r\n - **走传输方式（TCP）**：`raw` / `xhttp` / `grpc` / `websocket` / `httpupgrade` / `mkcp` / `hysteria` / `masque` / `xdrive`\r\n   `proxy.Process(ctx, link)` → `parent.Transport.Dial(ctx, dest)`（内部按需复用连接 + 调 `FinalMask.DialTCP / DialUDP` + TLS / REALITY / Header）→ `parent.WrapStatConn`\r\n - **裸 UDP**：Freedom / Socks / SS / SS2022 / DNS / WireGuard\r\n   `proxy.Process(ctx, link)` → `parent.StreamSettings.FinalMask.DialUDP(ctx, dest)` → `parent.WrapStatConn`（WireGuard 为 `PacketCounterConnection`）\r\n - **底层 `FinalMask` → `DialSystem`**：无 Mask 时直接透传 `DialSystem`（不拆不包，保留原始连接类型和 UDP FullCone），`sockopt` 由 `FinalMask` 传给 `DialSystem`（v2rayNG 的 `UseAlternativeSystemDialer` / `RegisterDialerController` / `RegisterListenerController` 保持兼容）。\r\n\r\n ### 2. 入站（Listen）\r\n - **构造与生命周期**：`AlwaysOnInboundHandler` 构造时只查一次 `Transports[protocol].Listen` 赋给 TCP/UNIX `inboundWorker`。\r\n - **走传输方式（TCP / UNIX）**：\r\n   `inboundWorker` → `w.listenFunc(...)` → `FinalMask.ListenTCP / ListenUDP` → `ListenSystemTCP / ListenSystemUDP` → `inboundWorker.handle` → `proxy.Process`\r\n - **裸 UDP**：\r\n   `inboundWorker.listenUDP`（已收回 `app/proxyman/inbound/udp.go`，删掉 `internet.ListenUDP`）→ `FinalMask.ListenUDP` → `ListenSystemUDP` → 按来源拆会话并计数 → `inboundWorker.handle` → `proxy.Process`\r\n - **无端口入站**：`tun` 走 `Proxy.Start()` 直接读写虚拟网卡。\r\n\r\n ### 3. 清理汇总\r\n - `transport/internet` 顶层已彻底删掉 `DialTCP` / `DialUDP` / `ListenTCP` / `ListenUDP`、旧 `internet.Dialer`、`udp_hub.go`、`udp_session.go`、`udp_dispatcher.go`、`UDPSessionOption`、`UDPSessionCounters`。\r\n - `outbound.Handler` 删掉 `DialTCP` / `DialUDP` / `DestIpAddress` / `prepareGateway`，`proxy.Outbound.Process` 简化为 `Process(ctx, link)`。\r\n - `gRPC` / `XHTTP` / `Hysteria` 删掉全部全局连接池 map。"
-    },
-    {
-     "id": 7738113782,
-     "issue": 7659,
-     "issue_title": "XHTTP: h2 records on the wire compared to Chrome, WINDOW_UPDATE on every read and 8 KiB DATA",
-     "created_at": "2026-12-15T14:22:07Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/issues/7659#issuecomment-7738113782",
-     "body": "那东西一个 DynamicRecordSizingDisabled 就关掉了"
-    },
-    {
-     "id": 7738068377,
-     "issue": 7659,
-     "issue_title": "XHTTP: h2 records on the wire compared to Chrome, WINDOW_UPDATE on every read and 8 KiB DATA",
-     "created_at": "2026-12-15T14:20:35Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7659#issuecomment-7738068377",
-     "body": "> uploads become 16401\n\n想开个新 issue 也行，不过要注意 Go TLS 的 max_size 有一套独特的增长策略，这个我之前多次说过，不确定 https://github.com/XTLS/REALITY/pull/50 覆盖了没"
-    },
-    {
-     "id": 7737939881,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T14:16:16Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7737939881",
-     "body": "我再对一对"
-    },
-    {
-     "id": 7737894981,
-     "issue": 7613,
-     "issue_title": "XHTTP: Allow using a custom HTTP/2 transport",
-     "created_at": "2026-12-15T14:14:47Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7613#issuecomment-7737894981",
-     "body": "@4RH1T3CT0R7 不过我有一个问题是 Trust Anchors https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7629414829 ，uTLS 也该受影响才对，还是说只有 QUIC CH 有它？"
-    },
-    {
-     "id": 7737657329,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T14:06:42Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7737657329",
-     "body": "~~直接存 transport 也没关系，万一 proxy 想偷看更多东西，不过确实要删掉一些已经用不到的函数，注意清理一下~~"
-    },
-    {
-     "id": 7737596022,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T14:04:38Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7737596022",
-     "body": "那只要把 internet.Dial 这个函数删掉 挂给一个要 new 需要 close 的dialer就行了"
-    },
-    {
-     "id": 7737339586,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T13:55:45Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7737339586",
-     "body": "> 我记得clash是每个支持 v2ray transport 的proxy自行持有专门的dialer 关就把dialer关掉下面的复用部分就关了\r\n\r\n~~本来就应该 outbound 自己持有自己的 transport 实例，我突然想到，以前写代码为了防止传输层复用混乱还得建 map？。。~~"
-    },
-    {
-     "id": 7737198716,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T13:50:44Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7737198716",
-     "body": "可以，另外 Internet 需要有 udp_dispatcher 这个文件吗？能简化就简化掉，重新出份说明我看看，~~简化掉这么多终于开始爽了~~"
-    },
-    {
-     "id": 7737197684,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T13:50:42Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7737197684",
-     "body": "我记得clash是每个支持 v2ray transport 的proxy自行持有专门的dialer 关就把dialer关掉下面的复用部分就关了"
-    },
-    {
-     "id": 7737157222,
-     "issue": 7658,
-     "issue_title": "https+local  Failed to lookup ip",
-     "created_at": "2026-12-15T13:49:16Z",
-     "user": "YuChow9527",
-     "url": "https://github.com/XTLS/Xray-core/issues/7658#issuecomment-7737157222",
-     "body": "> 因为这个域名命中了你写的cn所以下面的被优先使用\n\nremoved expectIPs,back online,thankyou"
-    },
-    {
-     "id": 7737106843,
-     "issue": 7658,
-     "issue_title": "https+local  Failed to lookup ip",
-     "created_at": "2026-12-15T13:47:27Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/issues/7658#issuecomment-7737106843",
-     "body": "因为这个域名命中了你写的cn所以下面的被优先使用"
-    },
-    {
-     "id": 7737094258,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T13:47:00Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7737094258",
-     "body": "我改一下, 每个 outbound 创建时实例化自己的 transport，配置和 mux 连接池都由实例持有，proxy 直接调 parent.Transport.Dial(ctx, dest)，原生 UDP 直接调 FinalMask。这样也可以把这几个全局 map 清掉，移除 outbound 时直接关闭对应的 transport，然后sockopt也处理一下 怎么样"
-    },
-    {
-     "id": 7737042498,
-     "issue": 7658,
-     "issue_title": "https+local  Failed to lookup ip",
-     "created_at": "2026-12-15T13:45:11Z",
-     "user": "YuChow9527",
-     "url": "https://github.com/XTLS/Xray-core/issues/7658#issuecomment-7737042498",
-     "body": "> 被 expectIPs 滤掉了\n\nI removed all dns block\n````\n\"https://8.8.8.8/dns-query\",\n \"https://1.1.1.1/dns-query\", \n````\nthen change this to my local dns still not works."
-    },
-    {
-     "id": 7736915107,
-     "issue": 7658,
-     "issue_title": "https+local  Failed to lookup ip",
-     "created_at": "2026-12-15T13:40:40Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/issues/7658#issuecomment-7736915107",
-     "body": "被 expectIPs 滤掉了"
-    },
-    {
-     "id": 7736870708,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T13:39:06Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7736870708",
-     "body": "https://github.com/XTLS/Xray-core/pull/7582/commits/da9b4a935e588ae88ea8fc73657d07e905650f28 看起来有点怪，注意对于 dial transport 一定要是“实例”，不然传输层没 mux 了，另外 sockopt 应只影响 system 级别"
-    },
-    {
-     "id": 7736858338,
-     "issue": 7658,
-     "issue_title": "https+local  Failed to lookup ip",
-     "created_at": "2026-12-15T13:38:40Z",
-     "user": "YuChow9527",
-     "url": "https://github.com/XTLS/Xray-core/issues/7658#issuecomment-7736858338",
-     "body": "and if set like this,got error:`parse \"10.110.1.1:5353\": first path segment in URL cannot contain colon`\n````\n    \"servers\": [\n      \"10.110.1.1:5353\",\n      \"10.110.2.1:5353\",\n      \"10.110.3.1:5353\",\n      \"10.110.4.1:5353\",\n````\neven like this:\n````\n    \"servers\": [\n      \"192.168.255.254:53\",\n````\n\n<img width=\"1703\" height=\"90\" alt=\"image\" src=\"https://github.com/user-attachments/assets/d76feee7-0e96-4f01-ac99-4cabdb47f0fc\" />"
-    },
-    {
-     "id": 7736766606,
-     "issue": 7659,
-     "issue_title": "XHTTP: h2 records on the wire compared to Chrome, WINDOW_UPDATE on every read and 8 KiB DATA",
-     "created_at": "2026-12-15T13:35:25Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/issues/7659#issuecomment-7736766606",
-     "body": "去7613下面讨论吧 这也是chrome行为 估计又是新的一坨玩意"
-    },
-    {
-     "id": 7736704044,
-     "issue": 7647,
-     "issue_title": "Reduce peak memory usage when building the GeoSite index on mobile",
-     "created_at": "2026-12-15T13:33:13Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/issues/7647#issuecomment-7736704044",
-     "body": "here it is: https://github.com/4RH1T3CT0R7/Xray-core/commits/exp/geosite-inplace, +154 -59 without tests, nearly all in matchergroup_mph.go and the compact factory\n\nafter GC it's the same as main because the records stay in buf in the order they were added and only the offsets get sorted. at the end buf is copied once to its exact size if more than 1/32 is left over, which main already does for arena\n\nfor simplifying i'd keep one builder. your Key() and record() do what writeRecords does anyway, so if MphMatcherGroup writes the records in their final form there's no CompactMphBuilder, no convert and no fallback, and overflow stays the same error as now. what's left between us, 79 vs 50 MiB on ru-blocked-all, is probably your half-byte tags and hashing per bucket, that's where i'd spend the lines. geoip i'd send as a separate PR\n"
-    },
-    {
-     "id": 7736701354,
-     "issue": 7613,
-     "issue_title": "XHTTP: Allow using a custom HTTP/2 transport",
-     "created_at": "2026-12-15T13:33:07Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/pull/7613#issuecomment-7736701354",
-     "body": "@RPRX ok, i'll do it once this one is in\n\nthe fingerprint looks fine. what's missing there is extension 12e0, and only chrome for testing sends it. i checked the release build of google chrome 159 on linux, 62 connections with a fresh profile and none had it, the 17 extensions are the same as in uTLS chrome 155. chrome for testing 159 sends it too, but not with --disable-field-trial-config\n\n@JkLondon thanks. the packet-up part works here, records are back to 16401. vformat still wants to change frame.go and http2.go in common/http2, so the format check will probably fail\n"
-    },
-    {
-     "id": 7736693753,
-     "issue": 7658,
-     "issue_title": "https+local  Failed to lookup ip",
-     "created_at": "2026-12-15T13:32:51Z",
-     "user": "YuChow9527",
-     "url": "https://github.com/XTLS/Xray-core/issues/7658#issuecomment-7736693753",
-     "body": "change to manually set cn dns go direct,it works.this is bug or my config is wrong.there is no any warning about my config file.\n```\n \"rules\": [\n\t{\n\t\t\"inboundTag\": \"CN_DNS\",\n\t\t\"outboundTag\": \"Direct\"\n\t},\n```\n```\n      {\n        \"tag\": \"CN_DNS\",\n        \"address\": \"https://223.5.5.5/dns-query\",\n        \"skipFallback\": true,\n        \"domains\": [\n          \"geosite:cn\"\n        ],\n        \"expectIPs\": [\n          \"geoip:cn\"\n        ]\n      },\n```\n"
-    },
-    {
-     "id": 7736599221,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T13:29:28Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7736599221",
-     "body": "我看看"
-    },
-    {
-     "id": 7736566101,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T13:28:16Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7736566101",
-     "body": "就是 proxy 内自己区分是 dial TCP 还是 UDP，对于 TCP 直接 dial outbound 内的 transport 实例，对于 UDP 都像 WireGuard 直接调 Finalmask，另外 `listenUDPHub` 看样子也可以直接回归 inboundWorker（本就这样），删掉 `internet.ListenUDP` 这一层"
-    },
-    {
-     "id": 7736252627,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T13:17:40Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7736252627",
-     "body": "> ~这个pr真是改的憔悴了~\r\n\r\n~~重构是这样的，习惯就好，毕竟原来的代码太复杂了，总是能找到新的简化点~~\r\n\r\n目前看起来 `outbound.Handler.DialTCP/DialUDP->Internet.DialTCP/DialUDP` 这两步都是多余的，代码删掉，outbound 应该直接存 transport 的 dialer 也不用找 [protocol] 了，同理 inboundWorker 也该直接存 transport 的 Listen，不影响 Hy 什么的吧？"
-    },
-    {
      "id": 7720204408,
      "issue": 7582,
      "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
@@ -1978,6 +1560,28 @@
   "amnezia-vpn/amnezia-client": {
    "issues": [
     {
+     "number": 3550,
+     "title": "Windows kill switch blocks local DNS resolvers on loopback: \"Block all DNS\" overrides \"Allow Loopback traffic\"",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-02T11:28:26Z",
+     "updated_at": "2026-12-17T17:33:57Z",
+     "user": "tnodir",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3550",
+     "body": "**Description**\n\nWith the kill switch enabled on Windows, DNS queries to a local resolver listening on the loopback (`127.0.0.1:53` / `[::1]:53`) are blocked, even though the kill switch explicitly allows loopback traffic. Any local DNS resolver/filter therefore stops working while the VPN is connected: DNS forwarders of firewalls (e.g. Fort Firewall's DNS filter, which points the system's Dnscache to `127.0.0.1` by an NRPT rule), dnscrypt-proxy, Acrylic DNS Proxy, etc. Names stop resolving, or the resolver silently falls back.\n\nBlocking loopback DNS doesn't prevent a leak: the queries don't leave the machine. A local resolver's own upstream queries are still filtered by \"Block all DNS\" / \"Allow DNS-Server\" like any other program's.\n\n**Steps to reproduce**\n1. Run a DNS server on `127.0.0.1:53` (any local resolver).\n2. Connect AmneziaVPN (WireGuard/AmneziaWG) with the kill switch enabled.\n3. `nslookup example.com 127.0.0.1` times out. The WFP audit (or `netsh wfp show netevents`) shows the drop by the \"Block all DNS\" filter of the sublayer `Amnezia-SplitTunnel-Sublayer`.\n\n**Expected:** loopback DNS traffic is allowed, as `allowLoopbackTraffic()` intends.\n\n**Cause**\n\nIn `client/platforms/windows/daemon/windowsfirewall.cpp`, `WindowsFirewall::enableInterface()` adds both filters with the same weight:\n\n```cpp\nFW_OK(blockTrafficOnPort(53, MED_WEIGHT, \"Block all DNS\"));\nFW_OK(allowLoopbackTraffic(MED_WEIGHT, \"Allow Loopback traffic on device %1\"));\n```\n\nWith equal `FWP_UINT8` weights the BFE assigns the effective weights itself. The block filter has three conditions (protocol UDP/TCP, remote port 53), the loopback permit only one (`FWPM_CONDITION_INTERFACE_INDEX`). In practice the block gets the higher effective weight and wins. Observed effective weights (`netsh wfp show filters`), `ALE_AUTH_CONNECT_V4`:\n- \"Allow DNS-Server\": `15277198946749906944`\n- \"Block all DNS\": `8071439542957113344`\n\n**Proposed fix**\n\nGive the loopback permit a weight above \"Block all DNS\", e.g.:\n\n```cpp\nFW_OK(allowLoopbackTraffic(MED_WEIGHT + 1, \"Allow Loopback traffic on device %1\"));\n```\n\nThe permit matches only the loopback interface, so it can't let any traffic out of the machine.\n\n**Environment:** Windows 11, AmneziaVPN `v2`, kill switch on."
+    },
+    {
+     "number": 3008,
+     "title": "Windows: VPN does not recover after sleep after 4.8.10.0",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-08-19T04:55:34Z",
+     "updated_at": "2026-12-17T17:33:55Z",
+     "user": "Dmitriy2692",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3008",
+     "body": "Describe the bug\n\nOn Windows, after the PC wakes up from sleep, the VPN connection stops passing traffic and requires a manual reconnect in AmneziaVPN.\n\nThe same PC, network and VPN server work correctly with AmneziaVPN 4.8.10.0.\n\nI tested the following versions:\n\n4.8.10.0 — works correctly after sleep\n4.8.21.0 — connection is lost after sleep, manual reconnect required\n5.0.0.5 — same issue, manual reconnect required\n\nSo this appears to be a regression introduced somewhere after 4.8.10.0.\n\nTo reproduce\n\n1. Connect to an AmneziaWG server.\n2. Put Windows PC to sleep.\n3. Wake the PC.\n4. VPN appears connected, but traffic does not work correctly.\n5. Manually reconnect the VPN.\n6. Internet/VPN connectivity is restored.\n\nExpected behavior\n\nVPN connection should automatically recover after Windows resumes from sleep, as it does in version 4.8.10.0.\n\nEnvironment\n\nOS: Windows 10 64-bit\nProtocol: AmneziaWG\nWorking version: 4.8.10.0\nAffected versions tested: 4.8.21.0, 5.0.0.5"
+    },
+    {
      "number": 3597,
      "title": "Infinity connection",
      "is_pr": false,
@@ -1987,17 +1591,6 @@
      "user": "oncceh",
      "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3597",
      "body": "\nПериодически при запуске приложение бесконечно подключается к серверу. Помогает только перезапуск ПК. Ни одна настройки, ни закрытие приложения и сервиса не помогает. Полная переустановка и очистка данных амнезии так же бесполезны\n\nТакое происходит начиная с 4.8.2.3 версии\nWindows 11\n\n[AmneziaVPN_log(2).txt](https://github.com/user-attachments/files/36416605/AmneziaVPN_log.2.txt)\n[AmneziaVPN_log(1.txt](https://github.com/user-attachments/files/36416606/AmneziaVPN_log.1.txt)"
-    },
-    {
-     "number": 3008,
-     "title": "Windows: VPN does not recover after sleep after 4.8.10.0",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-08-19T04:55:34Z",
-     "updated_at": "2026-12-17T12:30:52Z",
-     "user": "Dmitriy2692",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3008",
-     "body": "Describe the bug\n\nOn Windows, after the PC wakes up from sleep, the VPN connection stops passing traffic and requires a manual reconnect in AmneziaVPN.\n\nThe same PC, network and VPN server work correctly with AmneziaVPN 4.8.10.0.\n\nI tested the following versions:\n\n4.8.10.0 — works correctly after sleep\n4.8.21.0 — connection is lost after sleep, manual reconnect required\n5.0.0.5 — same issue, manual reconnect required\n\nSo this appears to be a regression introduced somewhere after 4.8.10.0.\n\nTo reproduce\n\n1. Connect to an AmneziaWG server.\n2. Put Windows PC to sleep.\n3. Wake the PC.\n4. VPN appears connected, but traffic does not work correctly.\n5. Manually reconnect the VPN.\n6. Internet/VPN connectivity is restored.\n\nExpected behavior\n\nVPN connection should automatically recover after Windows resumes from sleep, as it does in version 4.8.10.0.\n\nEnvironment\n\nOS: Windows 10 64-bit\nProtocol: AmneziaWG\nWorking version: 4.8.10.0\nAffected versions tested: 4.8.21.0, 5.0.0.5"
     },
     {
      "number": 3606,
@@ -2295,20 +1888,27 @@
      "user": "NickVs2015",
      "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3311",
      "body": ""
-    },
-    {
-     "number": 3594,
-     "title": "fix(macos): show main window when clicking the Dock icon after closing it",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-15T16:32:55Z",
-     "updated_at": "2026-12-15T17:00:36Z",
-     "user": "mirasfera-dotcom",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3594",
-     "body": "## What this fixes\n\nOn macOS, closing the main window with the red close button leaves AmneziaVPN running in the background — the VPN keeps working — but the window is only hidden. Clicking the application icon in the Dock again activates the app (the dot appears in the Dock, the app menu appears in the menu bar), yet the window does not come back. The only ways to get it back were the menu bar item \"Show AmneziaVPN\" or quitting and relaunching the app, which also disconnects the VPN.\n\n**Root cause:** the app never handles AppKit's `applicationShouldHandleReopen:hasVisibleWindows:`. `MacOSUtils::setDockClickHandler()` existed but had no callers, and `dockClickHandler` was a stub returning `FALSE`.\n\n## What changed\n\n- install `MacOSUtils::setDockClickHandler(pageController)` at startup on macOS (`client/amneziaApplication.cpp`);\n- store the controller, activate the app and raise the main window in the reopen handler (`client/platforms/macos/macosutils.mm`);\n- add forward declarations so `macosutils.h` can be included from C++.\n\n## How to test\n\n1. Launch AmneziaVPN.\n2. Close the main window with the red close button (the app stays running).\n3. Click the Dock icon (or run `open -a AmneziaVPN`) — the window should come back immediately. Before this change only the Dock dot appeared.\n\nVerified on macOS 27.2.1 (26B131), Apple Silicon, built from 5.1.1.10 sources: the window returns without restarting the process (same PID). No automated test added — this is macOS AppKit reopen-handler behaviour, checked manually.\n\nFixes #3457.\n"
     }
    ],
    "comments": [
+    {
+     "id": 7814789655,
+     "issue": 3550,
+     "issue_title": "Windows kill switch blocks local DNS resolvers on loopback: \"Block all DNS\" overrides \"Allow Loopback traffic\"",
+     "created_at": "2026-12-17T17:33:57Z",
+     "user": "maxxam-hub",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3550#issuecomment-7814789655",
+     "body": "FWP_EMPTY bites you here. On ALE_AUTH_CONNECT_V4 and V6, a port-53 filter has more conditions, so it beats a wide loopback permit at the same weight. Set an explicit FWP_UINT8 and make the loopback permit heavier: 14 for 127.0.0.1 and [::1], port 53 included, 11 for the external DNS block. Local resolver on :53 stays up. Off-box port 53 stays blocked."
+    },
+    {
+     "id": 7814788847,
+     "issue": 3008,
+     "issue_title": "Windows: VPN does not recover after sleep after 4.8.10.0",
+     "created_at": "2026-12-17T17:33:55Z",
+     "user": "maxxam-hub",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3008#issuecomment-7814788847",
+     "body": "The pktmon log on Case 2 is the useful one. Handshake finishes on office Wi-Fi. Ethernet arrives 9-20 s later. The socket is still that UDP 5-tuple, same source port, now sourced from the wired address. Upstream conntrack or the Windows bind drops the return packets. On NotifyIpInterfaceChange or NotifyRouteChange2 I would rebind a new ephemeral UDP port and leave the session up. Case 3 does not look like the same bug. That SSID is probably filtering UDP or the port. TCP/443, or a capture on the server, is what shows whether those initiations land."
+    },
     {
      "id": 7806202562,
      "issue": 3597,

@@ -1,6 +1,6 @@
 {
- "generated_at": "2026-12-18T17:42:40Z",
- "since": "2026-12-16T17:42:40Z",
+ "generated_at": "2026-12-18T21:58:16Z",
+ "since": "2026-12-16T21:58:16Z",
  "repos": {
   "net4people/bbs": {
    "issues": [],
@@ -8,6 +8,17 @@
   },
   "yggdrasil-network/yggdrasil-go": {
    "issues": [
+    {
+     "number": 1426,
+     "title": "ironwood: data races in Debug.GetPeers / GetSessions",
+     "is_pr": false,
+     "state": "closed",
+     "created_at": "2026-12-11T20:51:26Z",
+     "updated_at": "2026-12-18T20:54:04Z",
+     "user": "svanichkin",
+     "url": "https://github.com/yggdrasil-network/yggdrasil-go/issues/1426",
+     "body": "`GetPeers` reads each peer's `srst`/`srrt` from the `peers` actor while the peer's own actor writes them, and `GetSessions` reads `rx`/`tx` from the session manager while the session actor writes them. `go test -race` reports both whenever `core.GetPeers`/`GetSessions` are polled while traffic flows, and a torn `time.Time` can briefly give a bogus latency.\n\nA fix that reads those fields via `phony.Block` on the owning actor, with a regression test, is at https://github.com/svanichkin/ironwood/commit/1a907d44bc4116f255e0e93293b93cd01819d183 (branch `fix/debug-races`). What the functions report is unchanged.\n\nI couldn't open a PR on Arceliar/ironwood (interactions are limited to prior contributors); happy to open one if that changes.\n"
+    },
     {
      "number": 743,
      "title": "Traceroute ",
@@ -88,6 +99,28 @@
   "XTLS/Xray-core": {
    "issues": [
     {
+     "number": 7674,
+     "title": "XHTTP client, XDRIVE: Make h2 look like Chromium",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-16T18:59:48Z",
+     "updated_at": "2026-12-18T18:42:45Z",
+     "user": "4RH1T3CT0R7",
+     "url": "https://github.com/XTLS/Xray-core/pull/7674",
+     "body": "XHTTP sends the TLS hello of chrome and then speaks h2 like go. now it has chromium's SETTINGS, windows, priority and order of headers, checked against chrome 159, with any fingerprint until there's a firefox one. what h2Params sets still wins. it also gives the windows back like chromium, at half of them and not on every read, and that part is visible from outside: for a 30 MB download the client sends 27 records instead of 3775, chrome sends 20\n\nchromium's connection window is only 15 MiB, so a few downloads that nobody reads could block the rest. the connection window is given back when data arrives and not when it's read, there's a test for it. then what one connection holds is limited by the stream windows, 6 MiB each, times the streams the server allows, with a go server that's 1.5 GB at most, before it was 1 GiB. with 150 ms RTT one stream goes from 27 to 21 MB/s, eight from about 50 to 80-120. accept-encoding stays gzip, chrome also has br and zstd, but go can't unpack those\n\nXDRIVE speaks it too now, a host that picks http/1.1 in ALPN, s3 for example, goes back to net/http. with google drive it works the same as before, 3 rounds each, latency and speed differ only by noise. this sits on top of #7613, the last four commits are new\n"
+    },
+    {
+     "number": 7680,
+     "title": "服务端使用git中8822721版本，会不停的输出transport/internet/splithttp: invalid padding () length:0",
+     "is_pr": false,
+     "state": "closed",
+     "created_at": "2026-12-17T09:12:03Z",
+     "updated_at": "2026-12-18T18:29:41Z",
+     "user": "arlequinfei",
+     "url": "https://github.com/XTLS/Xray-core/issues/7680",
+     "body": "### 完整性要求\n\n- [x] 我读完了 issue 模板中的所有注释，确保填写符合要求。\n- [x] 我保证阅读了文档，了解所有我编写的配置文件项的含义，而不是大量堆砌看似有用的选项或默认值。\n- [x] 我提供了完整的配置文件和日志，而不是出于自己的判断只给出截取的部分。\n- [x] 我搜索了 issues, 没有发现已提出的类似问题。\n- [x] 问题在 Release 最新的版本上可以成功复现\n\n### 描述\n\n如题\n\n### 重现方式\n\n如题\n\n### 客户端配置\n\n无\n\n### 服务端配置\n\n```json\n{  \n  \"log\": { \"loglevel\": \"debug\"},\n  \"inbounds\": [\n    {\n      \"tag\": \"vless-in\",\n      \"listen\": \"0.0.0.0\",\n      \"port\": 10070,\n      \"protocol\": \"vless\",\n      \"settings\": {\n        \"decryption\": \"none\",\n        \"users\": [\n          {\n            \"email\": \"interconn\",\n            \"id\": \"9b8f1bf2...\",\n            \"reverse\": { \"tag\": \"reverse-out\" }\n          },\n          {\n            \"email\": \"me\",\n            \"id\": \"95485834...\"\n          }\n        ]\n      },\n      \"streamSettings\": {\n        \"network\": \"xhttp\",\n        \"xhttpSettings\": {\n          \"path\": \"/\",\n          \"mode\": \"stream-one\",\n          \"xPaddingObfsMode\": true,\n          \"xPaddingMethod\": \"tokenish\",\n          \"xPaddingHeader\": \"Referer\",\n          \"xPaddingPlacement\": \"queryInHeader\"\n        },\n        \"security\": \"tls\",\n        \"tlsSettings\": {\n          \"alpn\": [\"h3\"],\n          \"certificates\": [{ \"keyFile\": \"cert/ca.key\", \"certificateFile\": \"cert/ca.crt\" }],\n          \"echServerKeys\": \"...\"\n        }\n      },\n      \"sniffing\": {\n        \"enabled\": true,\n        \"destOverride\": [\"http\", \"tls\", \"quic\"]\n      }\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"tag\": \"block-out\",\n      \"protocol\": \"freedom\",\n      \"settings\": { \"firewall\": [{ \"action\": \"block\" }] }\n    },\n    {\n      \"tag\": \"direct-out\",\n      \"protocol\": \"freedom\",\n      \"settings\": { \"firewall\": [{ \"action\": \"allow\" }] }\n    }\n  ],\n  \"routing\": {\n    \"domainStrategy\": \"IPIfNonMatch\",\n    \"rules\": [\n      {\n        \"ip\": [\"192.168.5.0/24\"],\n        \"outboundTag\": \"direct-out\"\n      },\n      {\n        \"ip\": [\n          \"10.100.0.0/22\"\n        ],\n        \"outboundTag\": \"reverse-out\"\n      }\n    ]\n  }\n}\n\n```\n\n### 客户端日志\n\n无\n\n### 服务端日志\n\n```\n2026/12/17 17:06:23.388181 [Info] infra/conf/serial: Reading config: &{Name:./config/config.json Format:json}\n2026/12/17 17:06:23.396338 [Debug] app/log: Logger started\n2026/12/17 17:06:23.425045 [Info] transport/internet/splithttp: listening QUIC for XHTTP/3 on 0.0.0.0:10070\n2026/12/17 17:06:23.425126 [Warning] core: Xray 26.11.9 started\n2026/12/17 17:06:25.044971 [Info] transport/internet/splithttp: invalid padding () length:0\n2026/12/17 17:06:27.067877 [Info] transport/internet/splithttp: invalid padding () length:0\n2026/12/17 17:06:29.069874 [Info] transport/internet/splithttp: invalid padding () length:0\n2026/12/17 17:06:31.070739 [Info] transport/internet/splithttp: invalid padding () length:0\n2026/12/17 17:06:33.073092 [Info] transport/internet/splithttp: invalid padding () length:0\n```"
+    },
+    {
      "number": 5332,
      "title": "TCP + Reality gets blocked",
      "is_pr": false,
@@ -119,17 +152,6 @@
      "user": "Zapelmon",
      "url": "https://github.com/XTLS/Xray-core/issues/5383",
      "body": "Description:\nI am experiencing connection issues with mobile devices using a multi-hop (relay chain) setup through Xray-core (v2raytun, Hiddify and etc.). While everything works fine on PC, mobile devices fail to connect via the relay chain. Here are the details:\n\nConfiguration:\n- Protocol: Vless + WebSocket + TLS\n- Certificates: Let's Encrypt\n- Management: 3x-ui\n\nServers:\n- Moscow server: data*****.t***\n- Netherlands server: data*****.s******\n\nProblem Summary:\n\nPC (Win11): Connects perfectly both directly and via relay chain.\nMobile (OPPO K13 Turbo Pro 5G):\nDirect connection to Moscow server works.\nRelay chain setup fails (timeout).\nDirect connection to Netherlands server fails on both PC and mobile due to DPI (timeout).\nMobile (POCO X3 PRO): Connects perfectly both directly and via relay chain.\n\nRegional Context: Located in Russia where VLESS+REALITY is nearly non-functional. Vless+WS+TLS provides near-native speeds with minimal loss (~10 Mbps).\nOther protocols like gRPC and xHTTP are either unstable or extremely slow.\n\nKey Questions:\n\n- If no issues are found with Xray-core, could the problem be with 3x-ui or routing (ip/nf tables, UFW)?\n- Where else should I look if the issue isn't with Xray-core?\n- Is additional information required for debugging?\n- If no issues are detected in Xray-core:\n- Please direct me to the appropriate team (e.g., sing-box or 3x-ui developers) for further assistance. If the issue lies with 3x-ui, could the Xray template in 3x-ui be causing this?\n\nLogs and configs:\n\nMoscow server:\n\n[conf_mos.txt](https://github.com/user-attachments/files/23962222/conf_mos.txt)\n[moscow_access.log](https://github.com/user-attachments/files/23962233/moscow_access.log)\n[moscow_error.log](https://github.com/user-attachments/files/23962232/moscow_error.log)\n(Expanded cfg from 3x-ui panel): [exp_3x_mos.txt](https://github.com/user-attachments/files/23962320/exp_3x_mos.txt)\n\nNetherlands server:\n\n[conf_nl.txt](https://github.com/user-attachments/files/23962242/conf_nl.txt)\n[netherlands_access.log](https://github.com/user-attachments/files/23962244/netherlands_access.log)\n[netherlands_error.log](https://github.com/user-attachments/files/23962243/netherlands_error.log)\n(Expanded cfg from 3x-ui panel): [exp_3x_nl.txt](https://github.com/user-attachments/files/23962324/exp_3x_nl.txt)\n\nNekoBox (OPPO) logs:\n\n[NB4A 1275687831861993242.log](https://github.com/user-attachments/files/23962253/NB4A.1275687831861993242.log)\n\nAdditional Notes:\n\n- Direct mobile connections to the Moscow server work flawlessly.\n- Relay chain setup fails on mobile (timeout), but works on PC.\n- Direct connections to the Netherlands server fail due to DPI on both mobile and PC.\n- Please let me know if further details are needed or if this should be redirected to another team. Thank you for your assistance.\n- And sorry if I’ve missed something obvious in the docs, as I might have easily overlooked or misunderstood a detail"
-    },
-    {
-     "number": 7674,
-     "title": "XHTTP client, XDRIVE: Make h2 look like Chromium",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-16T18:59:48Z",
-     "updated_at": "2026-12-18T15:48:36Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/pull/7674",
-     "body": "XHTTP sends the TLS hello of chrome and then speaks h2 like go. now it has chromium's SETTINGS, windows, priority and order of headers, checked against chrome 159, with any fingerprint until there's a firefox one. what h2Params sets still wins. it also gives the windows back like chromium, at half of them and not on every read, and that part is visible from outside: for a 30 MB download the client sends 27 records instead of 3775, chrome sends 20\n\nchromium's connection window is only 15 MiB, so a few downloads that nobody reads could block the rest. the connection window is given back when data arrives and not when it's read, there's a test for it. then what one connection holds is limited by the stream windows, 6 MiB each, times the streams the server allows, with a go server that's 1.5 GB at most, before it was 1 GiB. with 150 ms RTT one stream goes from 27 to 21 MB/s, eight from about 50 to 80-120. accept-encoding stays gzip, chrome also has br and zstd, but go can't unpack those\n\nXDRIVE speaks it too now, a host that picks http/1.1 in ALPN, s3 for example, goes back to net/http. with google drive it works the same as before, 3 rounds each, latency and speed differ only by noise. this sits on top of #7613, the last four commits are new\n"
     },
     {
      "number": 7659,
@@ -218,17 +240,6 @@
      "user": "yc99-gif",
      "url": "https://github.com/XTLS/Xray-core/issues/7669",
      "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\n**Version**: `Xray 26.11.9` (`676eaf66f8f05d4d558ee7a74b4736623d3feeb9`, `go1.27.3 windows/amd64`, latest official Release; verified the relevant caching and process-matching logic is still present on `main` at `d0a99089d135baefd4dc83d57244ca0b407e6d56`)  \n**OS**: Windows 11 (running native TUN with Administrator privileges)\n\n#### Summary\n\nWhen both a tagged local proxy inbound (e.g., `mixed`/`socks` on `127.0.0.1:10808`) and a tagged native `tun` inbound are enabled, and the routing table contains a `process` rule not restricted to `tun` (such as a standard anti-loop rule `process: [\"self/\", \"xray/\"]`), startups where `socks` begins accepting requests before `tun` finishes configuring its interface IP cause **`common/net.IsLocal()` to cache a host interface address snapshot that does NOT include the newly created TUN gateway addresses (`172.18.0.1`, `fc00::172:18:0:1`) for 1 minute**.\n\nDuring that cache window, new connections originating from the missing TUN addresses silently fail to match any `process` routing rule (no rule match and no error logged). For long-lived UDP daemons using a fixed source port (for example, `tailscaled.exe` sending periodic keepalives from UDP `41641`), once the initial FullCone UDP flow falls through to the default outbound (`[tun >> proxy]`), it continues reusing that outbound even after `localIPCache` expires and refreshes.\n\n#### Distinction from Existing Issues\n\n- **Distinct from #7533**: #7533 concerns an existing TUN UDP flow outliving a closed socket and being inherited by a subsequent process. This issue concerns a **brand-new flow's initial routing decision** silently missing `process` rules due to a stale `localIPCache` populated during startup.\n- **Distinct from #6535**: #6535 logs `Unables to find local process name: common/net: not found` during Windows table lookup. Here `IsLocal()` returns `false` -> `ErrNotLocal` before the Windows TCP/UDP table is even queried, and `condition.go` suppresses logging for `ErrNotLocal`.\n\n#### Verified Minimal Reproduction Results (Matching Config & Debug Log Below)\n\nIn a single run of `Xray 26.11.9` with the minimal config below:\n\n1. **`17:33:59.725`**: `127.0.0.1:10808` (`socks`) starts listening while Wintun is still creating the adapter (`17:33:59.785 Creating adapter`).\n2. **`17:34:00.033`** (`790 ms` before `xray_tun created`): A local `CONNECT 203.0.113.1:80` request enters `socks`, evaluates rule `self-direct` (`process`), and populates `localIPCache` without `172.18.0.1`.\n3. **`17:34:00.823`–`17:34:00.865`**: `xray_tun created` -> `xray_tun up` -> `core: Xray 26.11.9 started`.\n4. **`17:34:02.962`** (~`2.9 s` after the cache write): Test process `python.exe` sends UDP from **Socket A (`172.18.0.1:45678`)** to `203.0.113.10:3478` -> misses `udp-process-direct`, falls through to **`default route` / `[tun >> proxy]`**, with **no** `Unables to find local process name` error.\n5. **`17:35:09.976`** (~`69.9 s` after the cache write, same Xray PID, same `python.exe` PID, same destination `udp:203.0.113.10:3478`): **Socket B (`172.18.0.1:45679`)** immediately logs **`Hit route rule: [udp-process-direct] so taking detour [direct]` / `[tun -> direct]`**. Meanwhile, a follow-up packet on kept-alive Socket A (`45678`) at `17:35:11` produces no new routing entry and remains bound to the earlier `proxy` flow.\n\n> Real-world impact note: This was originally encountered with `tailscaled"
-    },
-    {
-     "number": 7680,
-     "title": "服务端使用git中8822721版本，会不停的输出transport/internet/splithttp: invalid padding () length:0",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-17T09:12:03Z",
-     "updated_at": "2026-12-17T14:46:37Z",
-     "user": "arlequinfei",
-     "url": "https://github.com/XTLS/Xray-core/issues/7680",
-     "body": "### 完整性要求\n\n- [x] 我读完了 issue 模板中的所有注释，确保填写符合要求。\n- [x] 我保证阅读了文档，了解所有我编写的配置文件项的含义，而不是大量堆砌看似有用的选项或默认值。\n- [x] 我提供了完整的配置文件和日志，而不是出于自己的判断只给出截取的部分。\n- [x] 我搜索了 issues, 没有发现已提出的类似问题。\n- [x] 问题在 Release 最新的版本上可以成功复现\n\n### 描述\n\n如题\n\n### 重现方式\n\n如题\n\n### 客户端配置\n\n无\n\n### 服务端配置\n\n```json\n{  \n  \"log\": { \"loglevel\": \"debug\"},\n  \"inbounds\": [\n    {\n      \"tag\": \"vless-in\",\n      \"listen\": \"0.0.0.0\",\n      \"port\": 10070,\n      \"protocol\": \"vless\",\n      \"settings\": {\n        \"decryption\": \"none\",\n        \"users\": [\n          {\n            \"email\": \"interconn\",\n            \"id\": \"9b8f1bf2...\",\n            \"reverse\": { \"tag\": \"reverse-out\" }\n          },\n          {\n            \"email\": \"me\",\n            \"id\": \"95485834...\"\n          }\n        ]\n      },\n      \"streamSettings\": {\n        \"network\": \"xhttp\",\n        \"xhttpSettings\": {\n          \"path\": \"/\",\n          \"mode\": \"stream-one\",\n          \"xPaddingObfsMode\": true,\n          \"xPaddingMethod\": \"tokenish\",\n          \"xPaddingHeader\": \"Referer\",\n          \"xPaddingPlacement\": \"queryInHeader\"\n        },\n        \"security\": \"tls\",\n        \"tlsSettings\": {\n          \"alpn\": [\"h3\"],\n          \"certificates\": [{ \"keyFile\": \"cert/ca.key\", \"certificateFile\": \"cert/ca.crt\" }],\n          \"echServerKeys\": \"...\"\n        }\n      },\n      \"sniffing\": {\n        \"enabled\": true,\n        \"destOverride\": [\"http\", \"tls\", \"quic\"]\n      }\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"tag\": \"block-out\",\n      \"protocol\": \"freedom\",\n      \"settings\": { \"firewall\": [{ \"action\": \"block\" }] }\n    },\n    {\n      \"tag\": \"direct-out\",\n      \"protocol\": \"freedom\",\n      \"settings\": { \"firewall\": [{ \"action\": \"allow\" }] }\n    }\n  ],\n  \"routing\": {\n    \"domainStrategy\": \"IPIfNonMatch\",\n    \"rules\": [\n      {\n        \"ip\": [\"192.168.5.0/24\"],\n        \"outboundTag\": \"direct-out\"\n      },\n      {\n        \"ip\": [\n          \"10.100.0.0/22\"\n        ],\n        \"outboundTag\": \"reverse-out\"\n      }\n    ]\n  }\n}\n\n```\n\n### 客户端日志\n\n无\n\n### 服务端日志\n\n```\n2026/12/17 17:06:23.388181 [Info] infra/conf/serial: Reading config: &{Name:./config/config.json Format:json}\n2026/12/17 17:06:23.396338 [Debug] app/log: Logger started\n2026/12/17 17:06:23.425045 [Info] transport/internet/splithttp: listening QUIC for XHTTP/3 on 0.0.0.0:10070\n2026/12/17 17:06:23.425126 [Warning] core: Xray 26.11.9 started\n2026/12/17 17:06:25.044971 [Info] transport/internet/splithttp: invalid padding () length:0\n2026/12/17 17:06:27.067877 [Info] transport/internet/splithttp: invalid padding () length:0\n2026/12/17 17:06:29.069874 [Info] transport/internet/splithttp: invalid padding () length:0\n2026/12/17 17:06:31.070739 [Info] transport/internet/splithttp: invalid padding () length:0\n2026/12/17 17:06:33.073092 [Info] transport/internet/splithttp: invalid padding () length:0\n```"
     },
     {
      "number": 7683,
@@ -383,64 +394,54 @@
      "user": "4erdenko",
      "url": "https://github.com/XTLS/Xray-core/issues/7208",
      "body": "### Integrity requirements\n\n- [X] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [X] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [X] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [X] I searched issues and did not find any similar issues.\n- [X] The problem can be successfully reproduced in the latest Release\n\n### Description\n\n> 简述：在 v26.10.17（与 main 相同）中，如果 XDRIVE 客户端在下载中途消失（进程被杀或断网），服务端无法察觉：它会继续从目标读取，并把剩余的整个响应写入存储（复现中 20 秒内写入约 235 MiB、607 个对象）。这些对象要等服务端的 mux 子连接自行结束后才会被清理（约 2.7–13 分钟），期间该会话仍被持续 LIST 轮询。原因是 XDRIVE 既没有对端存活检测，也没有背压。\n\nVersion: v26.10.17 (`92ccc93`, the newest release and the same commit as current `main`), `network: \"xdrive\"`, `service: \"local\"`. XDRIVE is only in the pre-releases since v26.9.30; it is not in v26.3.27. The session logic involved does not depend on the backend, so remote backends behave the same way.\n\nWhen an XDRIVE client disappears in the middle of a download (process killed, network lost, which is common for mobile clients), the server does not notice:\n\n1. It keeps reading from the target and writes the whole remaining response into the storage. In the repro the client had received 22 MiB of a 256 MiB body; within 20 s after the client was killed the server wrote 246,869,084 bytes in 607 objects.\n2. These objects stay until the server-side mux sub-connection ends on its own: about 2.7 min when the target closes the connection after the body, about 13 min with a keep-alive target. Meanwhile the dead session is still polled (about 2 LIST per second).\n3. The server logs nothing after the client is gone, even at `debug`.\n\nWith a remote backend every abandoned download can upload hundreds of MiB into the storage account, consume API quota and leave the objects there for minutes.\n\nIf only the application connection is closed while the client stays alive (curl killed), the server stops writing within about 5 s and the folder is cleaned up, so the problem is specific to the peer disappearing.\n\n| 256 MiB body at 16 MiB/s, `sessionTtlSeconds: 30` | storage at +30 s | +90 s | +180 s | server kept writing |\n|---|---|---|---|---|\n| download completes (control) | 0 B | 0 B | 0 B | no |\n| client `kill -9` after ~2 s | 246,869,084 B / 607 objects | same | same | yes, the whole remaining body |\n| client `SIGTERM` after ~2 s | 246,394,446 B / 515 objects | same | same | yes |\n| curl killed, client alive | 0 B (one `.end`) | 0 B | 0 B | no, stopped within ~5 s |\n| client `kill -9`, keep-alive target, watched 900 s | 246,453,796 B | same | same | yes; empty only at ~750–780 s |\n| client `kill -9`, target sends `Connection: close` | 246,485,923 B | same | 0 B | yes; empty at ~165 s |\n\n**Cause**\n\n- `Listener.claim` marks the session active (`transport/internet/xdrive/xdrive.go:225`); the mark is removed only in the connection's `onClose` (`xdrive.go:234`). `collect()` skips active sessions (`xdrive.go:267-269`), so the folder of a dead session is not collected while the server-side connection is open.\n- That connection is closed only when the inbound handler returns (`app/proxyman/inbound/worker.go:123-127`), i.e. after the server-side mux session ends. XDRIVE has no peer liveness signal: no heartbeat, no idle timeout. `Conn.receive` blocks on the reader channel (`conn.go:53-61`), `walReader.poll` returns quietly on an empty listing (`wal.go:295-297`), `holeTimeout` fires only when later segments exist (`wal.go:312-321`), EOF comes only from a `.end` object (`wal.go:365`).\n- No backpressure: `walWriter.Write` appends to the buffer and `flushLocked` starts `go w.upload` (`wal.go:73-91`, `wal.go:127-156`); the semaphore in `upload` limits concurrent `Put`s, not unconsumed data (`wal.go:161-166`). Segments are deleted only by the peer's reader, so nothing limits what"
-    },
-    {
-     "number": 7676,
-     "title": "Raise the UDP inbound session buffer to 64 KiB",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-16T19:35:41Z",
-     "updated_at": "2026-12-16T19:35:41Z",
-     "user": "earmark-halt",
-     "url": "https://github.com/XTLS/Xray-core/pull/7676",
-     "body": "Fixes #7106.\n\nThis applies the [64 KiB threshold suggested in #7309](https://github.com/XTLS/Xray-core/pull/7309#issuecomment-6572706934) to the per-session pipe in `app/proxyman/inbound/udp.go`. The shared 256-packet queue, buffer policy and nonblocking `DiscardOverflow` behavior are unchanged.\n\nThe regression test pauses the reader and queues 48 datagrams of 1,280 bytes. On `b813aa5f` only 13 arrived. With this change all 48 arrived in order in 100 runs with `-race`.\n\nI also ran 20 loopback trials per build on macOS using the UDP listener and a second sender. A 96-datagram burst still overflowed the pipe (52 delivered, up from 13). The second session made progress while the first was full, and the first accepted new packets after draining. The test measures queue loss during a reader pause.\n"
-    },
-    {
-     "number": 7675,
-     "title": "Fix process routing for newly configured TUN addresses",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-16T19:18:20Z",
-     "updated_at": "2026-12-16T19:27:23Z",
-     "user": "earmark-halt",
-     "url": "https://github.com/XTLS/Xray-core/pull/7675",
-     "body": "Fixes #7669.\n\nA SOCKS request can populate `IsLocal` before the TUN interface gets its addresses. The first UDP packet from the TUN then misses the `process` rule, and that flow can keep the default outbound after the cache expires.\n\nFinish configuring the interface and invalidate the address cache before the stack starts reading packets. An enumeration that began before invalidation can no longer publish its stale snapshot. The one-minute cache lifetime and the cost of non-local lookups stay the same.\n\n## Verification\n\nReproduced on Linux with a real TUN by making a SOCKS request that matched a `process` rule, then adding the TUN via `xray api adi`. On `b813aa5f` the first IPv4 and IPv6 UDP packets both took the default route. With this change both matched the rule immediately. Without the initial SOCKS request both builds matched.\n\nThe two regression tests passed 100 times with `-race`. The macOS suite passed with `TestECHDial` excluded after its external DNS query timed out on both builds. Cross-compiled for Windows amd64. The live TUN test used Linux, so native Wintun startup still needs confirmation.\n"
-    },
-    {
-     "number": 7672,
-     "title": "DNS: Keep the usable answer when one address family fails",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-16T17:20:05Z",
-     "updated_at": "2026-12-16T18:39:05Z",
-     "user": "romanrublev",
-     "url": "https://github.com/XTLS/Xray-core/pull/7672",
-     "body": "A dual-stack lookup can return `record not found` even after receiving a valid A or AAAA answer. Both subscriptions read transport errors from the same channel, so an early error can also leave the lookup waiting on the wrong family.\n\nGive each requested family its own error channel and start both queries before waiting. When one fails and the other returns addresses, use the successful answer and its TTL. An incomplete cache entry still triggers a fresh lookup.\n\n### Reproduction\n\nUse a local TCP DNS server that returns A = 127.0.0.1 with TTL 120 for `example.test` and closes the AAAA connection after 80 ms without replying. With `UseIP` and `ForceIP`, request a local HTTP endpoint by that name through SOCKS5h.\n\n- v26.11.9 and b813aa5 logged the A answer, then returned `record not found` and exhausted retries.\n- With this change the request returned HTTP 200.\n\n### Verification\n\n- `go test -race ./app/dns -run '^TestDualStack' -count=100` passed. Covers either family failing, both failing, and an incomplete cache.\n- `go build ./...` and `go vet ./app/dns/...` passed.\n- The DNS suite passed with two tests excluded. Both also failed on unmodified b813aa5. `TestDNSScriptGeoIPFallback` lacked `geoip.dat` and `TestTCPLocalNameServerWithIPv6Override` got an empty AAAA response for `google.com`.\n\nFixes #7673.\n"
-    },
-    {
-     "number": 7661,
-     "title": "Disable DynamicRecordSizing and apply 30s tls handshake timeout",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-15T16:24:48Z",
-     "updated_at": "2026-12-16T17:57:28Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7661",
-     "body": "."
-    },
-    {
-     "number": 7666,
-     "title": "Burst observatory: Report probe timestamps and failed bursts",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-16T03:03:58Z",
-     "updated_at": "2026-12-16T17:57:23Z",
-     "user": "earmark-halt",
-     "url": "https://github.com/XTLS/Xray-core/pull/7666",
-     "body": "Fixes #7622\n\n`burstObservatory` returned zero timestamps on every read. When every probe failed, `/debug/vars` also omitted both `alive` and `delay`. A consumer polling the endpoint could not tell whether a new probe had run.\n\nRecord `last_try_time` when a sample arrives and `last_seen_time` only on success. Both use Unix seconds, as in the plain observer. The last success stays available after it leaves the RTT window. Reading the status never advances either timestamp.\n\nCompute each outbound's statistics once. When every sample in a nonempty window failed, report the plain observer's failure delay (`99999999`), a reason and an explicit `\"alive\": false` in the metrics JSON. An expired window does not count as a new failure. Balancer selection and the protobuf schema stay unchanged.\n\n### Verification\n\n- Both regression tests fail on `b813aa5f` with the tests applied and pass with this patch. On macOS, both passed 20 times with `-race`.\n- Checked `/debug/vars` before and after the patch with a loopback HTTP 204 server, a `freedom` outbound and a `blackhole` outbound. Compared with the plain observer.\n- The local macOS suite passed with `-p 4 -parallel 2 -skip '^TestECHDial$'`. The observatory, metrics and router packages also passed with `-race`.\n\n### VMess test follow-up\n\n[18ab2839](https://github.com/XTLS/Xray-core/pull/7666/commits/18ab28397fb133dfcc5274a7112d950d257781af) addresses the [Ubuntu failure](https://github.com/XTLS/Xray-core/actions/runs/49808207170/job/153458047402) in a separate test-only commit. `TestVMessGCMMux` could start the next batch while the mux client was still releasing the previous streams. With four slots in use, a second carrier could open. The test now calls `CloseWrite` and waits for EOF after each echo exchange. It keeps the four-stream limit and the single-carrier assertion.\n\nOn Ubuntu amd64, the original test failed once in 250 runs and the updated test passed all 250 against the same Xray binary. With a temporary 5 ms delay before releasing a stream, the original failed 15/15 and the updated test passed 40/40. The delay is only in the diagnostic build.\n\n[Tests](https://github.com/XTLS/Xray-core/actions/runs/49810465182) · [Builds](https://github.com/XTLS/Xray-core/actions/runs/49810465181)"
     }
    ],
    "comments": [
+    {
+     "id": 7850005846,
+     "issue": 7674,
+     "issue_title": "XHTTP client, XDRIVE: Make h2 look like Chromium",
+     "created_at": "2026-12-18T18:42:45Z",
+     "user": "RPRX",
+     "url": "https://github.com/XTLS/Xray-core/pull/7674#issuecomment-7850005846",
+     "body": "> a body with a known length goes in frames up to 128 KB minus the 9 byte header\r\n\r\n这个应该不是写死的吧？否则对于那些小请求有点浪费资源\r\n\r\n> and a body without a length goes in 8 KB\r\n\r\n可以提前把这个值提升至 16384-9 以便后续省些麻烦，~~不过以后进行 zero-copy 优化时也不需要这些了~~\r\n\r\n另外若涉及到 h2 header，Chromium 会把它和 body 分开发送还是？"
+    },
+    {
+     "id": 7849701392,
+     "issue": 7680,
+     "issue_title": "服务端使用git中8822721版本，会不停的输出transport/internet/splithttp: invalid padding () length:0",
+     "created_at": "2026-12-18T18:29:41Z",
+     "user": "RPRX",
+     "url": "https://github.com/XTLS/Xray-core/issues/7680#issuecomment-7849701392",
+     "body": "> when the client puts the padding somewhere else\n\n~~我猜也是这样~~"
+    },
+    {
+     "id": 7849102879,
+     "issue": 7674,
+     "issue_title": "XHTTP client, XDRIVE: Make h2 look like Chromium",
+     "created_at": "2026-12-18T18:04:44Z",
+     "user": "4RH1T3CT0R7",
+     "url": "https://github.com/XTLS/Xray-core/pull/7674#issuecomment-7849102879",
+     "body": "the mode is already picked per request: a body with a known length goes in frames up to 128 KB minus the 9 byte header, TLS cuts that into full 16401 records like chrome's uploads, and a body without a length goes in 8 KB. the other h2 requests fit into that as is. DoH, ECH's DoH, geodata and the REALITY spider send a GET or a small POST, for them only SETTINGS, priority and the header order matter. the h2 CONNECT of the http outbound is a stream, so 8 KB like stream-one\n\nok, i'll move them all here on top of #7661, and the XDNS DoH goes to ALPNTransport since it can get http/1.1. grpc keeps its own h2 from grpc-go. it's quite a lot of work, every place needs its own test, so it will take some time\n"
+    },
+    {
+     "id": 7849102160,
+     "issue": 7680,
+     "issue_title": "服务端使用git中8822721版本，会不停的输出transport/internet/splithttp: invalid padding () length:0",
+     "created_at": "2026-12-18T18:04:42Z",
+     "user": "4RH1T3CT0R7",
+     "url": "https://github.com/XTLS/Xray-core/issues/7680#issuecomment-7849102160",
+     "body": "can't reproduce it on 88227214. same server as yours (xhttp/3, stream-one, tokenish, Referer + queryInHeader, without ECH) and a client with the same xhttpSettings: requests go through and the log is clean. the padding code didn't change since 26.11.9 either, so there's no commit to look for\n\ni get exactly `invalid padding () length:0` when the client puts the padding somewhere else, xPaddingPlacement header with X-Cache-Status for example: the server finds no Referer, no cookie and no query, so the placement in the log is empty. one try every 2 seconds is how the reverse side opens its connections while it has none, so it's probably the interconn client still on the old settings. can you check its xhttpSettings\n"
+    },
+    {
+     "id": 7848799482,
+     "issue": 7674,
+     "issue_title": "XHTTP client, XDRIVE: Make h2 look like Chromium",
+     "created_at": "2026-12-18T17:52:17Z",
+     "user": "RPRX",
+     "url": "https://github.com/XTLS/Xray-core/pull/7674#issuecomment-7848799482",
+     "body": "我的计划是使这个机制覆盖 Xray-core 内所有 h2 请求（它们早已是 Chrome CH 指纹 https://github.com/XTLS/Xray-core/pull/7661 ），现在大概有两个模式，一个是 8KB 一个是 128KB，你觉得对于其它的 h2 请求该适用哪个模式？你可以使这个 PR 覆盖所有 h2，有需要的话可以带上 https://github.com/XTLS/Xray-core/pull/7661"
+    },
     {
      "id": 7845116678,
      "issue": 7659,
@@ -694,15 +695,6 @@
      "body": "@Fangliding I tested [76f8af8](https://github.com/XTLS/Xray-core/commit/76f8af87a9d44c12437816bff11b6f71bf091603) against its parent e17392a. The batch drain fixed the stall in all 12 runs of the reproducer.\n\nI used an XHTTP `packet-up` client and echo server on loopback (macOS/arm64, Go 1.27.2). Each run sent 20,000 one-byte POSTs over HTTP/1.1, checking each echoed byte before sending the next. I used `GOMAXPROCS=1` to encourage connection reuse and counted 3 seconds without progress as a stall.\n\n| Transport | GOGC | e17392a, echoes before stall | 76f8af8, completed runs |\n|---|---|---|---|\n| Plain HTTP | off | 856, 865, 864 | 3/3 |\n| Plain HTTP | 100 | 881, 847, 858 | 3/3 |\n| TLS (ALPN `http/1.1`) | off | 829, 834, 847 | 3/3 |\n| TLS (ALPN `http/1.1`) | 100 | 833, 814, 814 | 3/3 |\n\nAll 240,000 bytes matched on 76f8af8. In two extra runs on the parent, starting to read the pending responses after the stall let both transfers finish on the same connection. With Go's default scheduler and GC settings, both versions passed one run per transport with much less connection reuse.\n\nOne question about error handling. In a separate HTTP/1.1 test, the server returned 409, 413 or 500 on the first POST and 200 on the remaining 99. In each case all 100 `PostPacket` calls returned `nil`. The client had read zero response bytes after POST 99. After POST 100, `drainAndClose` logged the error and closed the connection.\n\nIs log-only handling intentional here, or should the upload session also be notified when the server rejects a packet?\n"
     },
     {
-     "id": 7786213349,
-     "issue": 7208,
-     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
-     "created_at": "2026-12-16T21:22:33Z",
-     "user": "svlavr",
-     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7786213349",
-     "body": "And look at how the data was transmitted. The goal was to send small chunks of data more frequently, to ensure responsiveness. The point here isn't so much how long it took to transfer 64 MiB; rather, the data included user actions—small bits of information that are sent more often.\n\nI managed to push this setup to 45 MiB/s in both directions simultaneously. I’ll only be able to test your version over the weekend."
-    },
-    {
      "id": 7786150862,
      "issue": 7208,
      "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
@@ -710,96 +702,6 @@
      "user": "svlavr",
      "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7786150862",
      "body": "In my opinion, it’s not bad. With one-off requests, there will be some variance, since the specific recording options—whether to include data only in the description, or to use a mix of description and body—are determined based on the queue and processing speed. You could try increasing the size of the data written to the body—from 1.2 to, say, 2–4. For smaller requests, this should yield a more comparable result.\n\nWe could also try changing bulkRate() in transport/internet/xdrive/slots.go from 4 to 6 writes per second, but we’d need to test it at higher speeds since it could lead to HTTP 403 errors."
-    },
-    {
-     "id": 7783266286,
-     "issue": 7208,
-     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
-     "created_at": "2026-12-16T19:36:25Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-7783266286",
-     "body": "measured XDRIVE with google drive before and after #7548. the client is here behind a slow path to google (TLS handshake about 0.37 s), the server is on a VPS in NL (18 ms to googleapis) with a small http server next to it as the target. 3 alternating rounds per build, no failed requests. 7a229698 is the parent of #7548, so the only difference between those two is #7548\n\nwith #7548 a small request takes 1.58 s instead of 1.18, a 16 MiB download goes at 1.43 MB/s instead of 2.60, an upload at 1.31 instead of 2.12. v26.11.9 matches the build before, main matches #7548. with both ends on my machine the picture was the same. @svlavr any idea which change does this? I can try other builds or settings\n\n<details>\n<summary>medians, server on the VPS</summary>\n\n```\n                            v26.11.9  7a229698  #7548   main\nsmall request, s              1.10      1.18     1.58   1.60\ndownload 16 MiB, MB/s         2.48      2.60     1.43   1.29\ndownload 64 MiB, MB/s         3.62      3.61     3.11   2.29\nupload 16 MiB, MB/s           1.86      2.12     1.31   1.42\nsmall during a download, s    3.23      3.25     3.75   3.76\nbg 64 MiB, MB/s               3.61      3.75     2.32   2.33\nvless encryption from vlessenc (x25519), mux on, google-drive with default settings\n```\n\n</details>\n"
-    },
-    {
-     "id": 7783265524,
-     "issue": 7657,
-     "issue_title": "Geosite",
-     "created_at": "2026-12-16T19:36:23Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/pull/7657#issuecomment-7783265524",
-     "body": "@EvrkMs you're right, mine was 202612141954, the sha256 matches that release. ran the same harness on 202612140115 and got your number: #7657 peaks at 89.2 MiB there, with mmap and without, and 50.0 on the later file. main (119.4), the in-place prototype (79.3) and your draft (51.7) don't change between the two files, so only the reservation from the first 64 KiB depends on the order\n\n@Fangliding maybe take the exact count from his draft (siteBufferSize, one pass over the field headers before decoding) instead of the estimate, then the peak shouldn't depend on how the list was sorted. numbers for both files are below\n\n<details>\n<summary>ru-blocked-all on both releases</summary>\n\n```\npeak HeapAlloc MiB, median of 3 fresh processes, linux/amd64 wsl2, go 1.27\n                   202612140115   202612141954\nmain compact          119.6          119.4\nin-place              79.3           79.3\nEvrkMs draft          51.7           51.7\n#7657 mmap            89.2           50.0\n#7657 no mmap         89.2           50.0\nhits are the same everywhere (426149/852248)\n```\n\n</details>\n"
-    },
-    {
-     "id": 7783017949,
-     "issue": 7675,
-     "issue_title": "Fix process routing for newly configured TUN addresses",
-     "created_at": "2026-12-16T19:27:22Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7675#issuecomment-7783017949",
-     "body": "新增加的接口一直不在考虑范围内 它本来就会miss新的接口 以及为什么要add添加tun"
-    },
-    {
-     "id": 7781778068,
-     "issue": 7659,
-     "issue_title": "XHTTP: h2 records on the wire compared to Chrome, WINDOW_UPDATE on every read and 8 KiB DATA",
-     "created_at": "2026-12-16T18:42:51Z",
-     "user": "wzy4163",
-     "url": "https://github.com/XTLS/Xray-core/issues/7659#issuecomment-7781778068",
-     "body": "**中文摘要**：XUDP/Mux 的服务端下行，每个 UDP 包会变成两个 TLS 记录：一个只装 Mux 帧头的 38 字节记录，加一个数据记录。这既是外部可见的特征，也让每个包多一次 `write`。在 v26.11.9 上把已经排队的包连同帧头合并写出后，1 vCPU 服务端上 WireGuard-over-XUDP 单流平均从 290 提到 376 Mbit/s，服务端 xray 每 GB 的 CPU 降 43%。主线的 `encodeBatch` 仍把帧头单独放在一个 buffer 里，看代码问题还在。想先问你们倾向哪种修法：Mux 层的小修，还是在 `BufferToBytesWriter` 做通用合并（顺带解决 #7662）。\n\n---\n\n**XUDP / Mux: one extra 38-byte TLS record per UDP packet (RAW + REALITY)**\n\nOne more record-layer item for this track. This one is in Mux/XUDP, not in a transport.\n\nOn the server, every UDP packet of an XUDP session leaves as **two** TLS records. The first is 38 bytes and holds only the Mux frame header: 16 B including the UDP source address, plus 5 + 1 + 16 B of TLS 1.3 overhead. The second carries the payload. A UDP downlink therefore shows a steady `38, N, 38, N, …` pattern, and it costs two `write` calls per packet.\n\nCause in v26.11.9:\n- `common/mux/writer.go` `writeMetaWithFrame` passes the frame header and the payload down as two separate buffers.\n- `BufferToBytesWriter.WriteMultiBuffer` then uses `net.Buffers.WriteTo`, which calls `Write` once per buffer when the conn is not a `*net.TCPConn`. This is the same root cause as #7662.\n- On `main`, `proxy/vless/multiplex/writer.go` `encodeBatch` sends up to 4 frames per call, but each header is still its own `buf.NewWithSize(1024)` buffer next to its payload. From the code I expect the same two records per packet there. I have not measured `main`.\n\nTest setup:\n- WireGuard over VLESS + REALITY + Vision, with UDP carried by XUDP.\n- Server: 1 vCPU Zen 3 VPS, Debian 12, kernel 6.1. Client: a separate 2 vCPU VM.\n- One iperf3 TCP stream inside WireGuard, server → client, 10 s per run, 3 runs per binary in the order A B B A A B.\n- Both server binaries are v26.11.9 built with go1.27.5. They also carry the #7106 UDP-inbound buffer change, which is not on this path. The only difference between them is the patch below. The client is the same v26.11.9 + #7106 build in every run.\n\n| | v26.11.9 | patched | change |\n|---|---|---|---|\n| throughput, Mbit/s | 257 / 346 / 266 (avg 290) | 364 / 370 / 393 (avg 376) | +30% |\n| best 1 s, Mbit/s | 381–445 | 516–553 | |\n| server xray CPU, s/GB | 13.2 | 7.5 | −43% |\n| server host CPU, s/GB | 20.3 | 13.9 | −31% |\n| client xray CPU, s/GB | 27.5 | 20.7 | −25% |\n| `write` calls per UDP packet | 2.00 | 0.20 | |\n| loss inside WireGuard | 2–7% | 1–2% | |\n\n- **`write` calls per packet** = Δ`syscw` in the server xray's `/proc/<pid>/io` ÷ Δ`rx_packets` of the client's WireGuard interface. TCP writes go through `write(2)`; UDP `sendto` is not counted in `syscw`.\n- **Where the loss happens:** the server's UDP socket overflows. `UdpRcvbufErrors` matched the inner retransmits in 5 of 6 runs, so the single vCPU was the limit, and the CPU saved shows up as throughput.\n\n**The patch** (below, against v26.11.9) frames every packet already queued in one `WriteMultiBuffer` call and merges them with `buf.Compact`. Each `Write` then carries about 5 packets in at most 8 KiB. It adds no timer: a lone packet is written at once, and only packets that are already waiting get merged.\n\nWhich would you prefer?\n1. **Mux only:** in `encodeBatch`, write each frame header into the same buffer as its payload. This removes the 38-byte records and halves the writes.\n2. **General:** in `BufferToBytesWriter`, coalesce buffers for non-`*net.TCPConn` writers, up to 16 KiB per `Write`. This would also cover #7662 (8209 → 16401-byte records). With `encodeBatch`'s 4 frames, it would give about one `Write` per 4 packets here.\n\n<details><summary>patch against v26.11.9 (<code>common/mux/writer.go</code>)</summary>\n\n```diff\n--- a/common/mux/writer.go\n+++ b/common/mux/writer.go\n@@ -114,6 +114,10 @@\n \t\treturn w.writeMetaOnly()\n \t}\n \n+\tif w.transferType == protocol.TransferTypePacket {\n+\t\treturn w.writePackets(mb)\n+\t}\n+\n \tfor !mb.IsEmpty() {\n \t\tvar chunk buf.MultiBuffer\n \t\tif w.transferType == protocol.TransferTypeStream {\n@@ -131,6 +135,36 @@\n \treturn nil\n }\n \n+// writePacke"
-    },
-    {
-     "id": 7781674108,
-     "issue": 7672,
-     "issue_title": "DNS: Keep the usable answer when one address family fails",
-     "created_at": "2026-12-16T18:39:05Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7672#issuecomment-7781674108",
-     "body": "我自己重写"
-    },
-    {
-     "id": 7781658743,
-     "issue": 7672,
-     "issue_title": "DNS: Keep the usable answer when one address family fails",
-     "created_at": "2026-12-16T18:38:34Z",
-     "user": "romanrublev",
-     "url": "https://github.com/XTLS/Xray-core/pull/7672#issuecomment-7781658743",
-     "body": "@Fangliding Would a regression test for #7673 be useful as a first step? I can cover both A and AAAA failures, with the error arriving before or after the valid answer, and check that a partial cache entry still triggers a fresh lookup.\n\nFor the fix, would you prefer to keep a single `sendQuery` call and tag each transport error with its query type, or do you have a broader change to the resolver in mind? I’m happy to help with either approach.\n"
-    },
-    {
-     "id": 7780680042,
-     "issue": 7672,
-     "issue_title": "DNS: Keep the usable answer when one address family fails",
-     "created_at": "2026-12-16T18:03:21Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7672#issuecomment-7780680042",
-     "body": "我的天哪这DNS给前面两拨人优化成啥玩意啊"
-    },
-    {
-     "id": 7780518028,
-     "issue": 7661,
-     "issue_title": "Disable DynamicRecordSizing and apply 30s tls handshake timeout",
-     "created_at": "2026-12-16T17:57:28Z",
-     "user": "romanrublev",
-     "url": "https://github.com/XTLS/Xray-core/pull/7661#issuecomment-7780518028",
-     "body": "I checked the handshake timeout against the silent-peer case from #7611 at the TLS wrapper level. With `net.Pipe`, the peer read the ClientHello and sent nothing back. I used Go 1.27.2's `testing/synctest` virtual clock and overlaid the TLS package changes from 0ac6a09a on b813aa5.\n\n| Client | Caller deadline | b813aa5 | With 0ac6a09a |\n|---|---:|---:|---:|\n| uTLS (Chrome) | 45 s | 45 s | 30 s |\n| Standard Go TLS | 45 s | 45 s | 45 s |\n| Either client | 3 s | 3 s | 3 s |\n\nAll five runs per case returned `context.DeadlineExceeded`. The shorter caller deadline was preserved throughout.\n\nIs the 30 s cap intentionally scoped to uTLS, or should the standard Go TLS client get the same bound when the peer stays silent?\n"
-    },
-    {
-     "id": 7780516806,
-     "issue": 7649,
-     "issue_title": "common/buf: Return the error of readv in ReadVReader instead of waiting for the connection again",
-     "created_at": "2026-12-16T17:57:25Z",
-     "user": "romanrublev",
-     "url": "https://github.com/XTLS/Xray-core/pull/7649#issuecomment-7780516806",
-     "body": "Confirmed the reset handling on macOS/arm64 as well (Go 1.27.2). I compared b813aa5 with the `common/buf` changes from cec4d40b using TCP loopback.\n\nI filled the first buffer to make sure the next `ReadMultiBuffer` used readv, then had the peer wait 10 ms and close with `SetLinger(0)`.\n\n- On b813aa5, all 10 reads hit the 250 ms test deadline.\n- With the patch, all 10 returned an error matching `syscall.ECONNRESET` in 10.5–11.4 ms, including the peer's 10 ms wait.\n\nI also checked a clean close and a delayed two-byte write. Both versions returned EOF on clean close and delivered both bytes on the delayed write, 10/10 for each case.\n"
-    },
-    {
-     "id": 7780515674,
-     "issue": 7666,
-     "issue_title": "Burst observatory: Report probe timestamps and failed bursts",
-     "created_at": "2026-12-16T17:57:23Z",
-     "user": "romanrublev",
-     "url": "https://github.com/XTLS/Xray-core/pull/7666#issuecomment-7780515674",
-     "body": "Computing the statistics once per outbound also made `burst.Observer.createResult()` about 7× faster in a local microbenchmark.\n\n| Outbounds | b813aa5 | With 18ab2839 | Allocated bytes per call, before → after |\n|---:|---:|---:|---:|\n| 20 | 42.65 µs | 5.92 µs | 47,808 → 9,408 |\n| 200 | 429.95 µs | 61.87 µs | 478,016 → 94,016 |\n\nI overlaid the changed files on b813aa5 with Go 1.27.2 on macOS/arm64 (Apple M4). Each outbound had 10 samples in the window, one failure and nine successes from 11 to 19 ms. Both versions reported 10 total, 1 failed, alive and a 15 ms delay.\n\nMedians of five runs with `-cpu=1 -benchmem -benchtime=250ms`. The timing covers result construction only, excluding probes and JSON encoding.\n"
     }
    ]
   },
@@ -958,17 +860,6 @@
      "user": "desspperate",
      "url": "https://github.com/amnezia-vpn/amnezia-client/pull/2210",
      "body": "The macOS installer (.pkg) creates the `/Library/Application Support/AmneziaVPN` directory with root ownership. When the user runs the app, it fails to write config files, causing \"ErrorCode 1200: QFile error\".\r\n\r\nThis commit adds a chown command to the postinstall script in `deploy/build_macos.sh` to transfer ownership of this directory to the current console user."
-    },
-    {
-     "number": 3604,
-     "title": "fix(macos): adapt the menu bar icon to light and dark menu bars",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-16T18:47:50Z",
-     "updated_at": "2026-12-16T18:55:58Z",
-     "user": "sabahtalateh",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3604",
-     "body": "The macOS status item used a fixed white image, so on a light menu bar the icon was almost invisible.\r\n\r\n- Connected and disconnected icons are now template images, so macOS tints them black or white to match the menu bar, like the system icons.\r\n- The disconnected icon is dimmed with `appearsDisabled`, so the two states stay distinguishable without colour.\r\n- The error icon stays red (not a template).\r\n\r\nChecked with a small test app. Each screenshot shows the three tray icons, left to right:\r\n\r\n1. Disconnected (inactive)\r\n2. Connected (active)\r\n3. Error\r\n\r\n| | Light menu bar | Dark menu bar |\r\n|---|---|---|\r\n| Before (the white connected icon blends into a light background) | <img width=\"110\" height=\"30\" alt=\"before-light-menu-bar\" src=\"https://github.com/user-attachments/assets/a3e700d4-f1e4-4112-a1eb-97b9c15cfde9\" /> | <img width=\"110\" height=\"30\" alt=\"before-dark-menu-bar\" src=\"https://github.com/user-attachments/assets/2151fd25-a6ae-472e-8c7d-a01acd54b809\" /> |\r\n| After | <img width=\"110\" height=\"30\" alt=\"after-light-menu-bar\" src=\"https://github.com/user-attachments/assets/dfe6d8ba-34d0-44b8-8a0e-ac3a748ca52f\" /> | <img width=\"110\" height=\"30\" alt=\"after-dark-menu-bar\" src=\"https://github.com/user-attachments/assets/6f934f44-28fb-4b57-a7b4-cc5198f7ff22\" /> |\r\n"
     }
    ],
    "comments": [
@@ -1048,6 +939,17 @@
   },
   "apernet/hysteria": {
    "issues": [
+    {
+     "number": 1705,
+     "title": "fix(realm): UPnP port mapping on Android 11+",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-10-16T23:24:06Z",
+     "updated_at": "2026-12-18T18:51:13Z",
+     "user": "eegov",
+     "url": "https://github.com/HyNetworks/hysteria/pull/1705",
+     "body": "On Android 11+ realm `portMapping` never maps anything:\n\n```\nWARN\trealm port mapping failed; continuing without it\t{\"error\": \"gateway discovery failed: no NAT found\"}\n```\n\nAndroid 11+ denies apps `bind()` on a netlink route socket and `RTM_GETLINK`, so `net.Interfaces()` fails (same cause as golang/go#40569; a small test program on the test phone prints `route ip+net: netlinkrib: permission denied`). Every go-nat discovery path runs into it, and go-nat drops the errors, so only `no NAT found` is logged. Past discovery, `upnp_NAT.GetInternalAddress` calls `net.Interfaces()` again and `AddPortMapping` returns `(0, nil)` when that fails.\n\n`portmap_android.go` keeps `nat.DiscoverGateway` when `net.Interfaces()` works (NAT-PMP included). Otherwise it does the UPnP part itself: multicast IPv4 addresses from `wlynxg/anet` (already linked through pion/transport), SSDP through goupnp's `httpu`/`ssdp`, `DeviceByURLCtx`, and a small `nat.NAT` that takes the internal address from the socket the SSDP reply arrived on. Port selection copies go-nat's. Other platforms build `portmap_other.go` with the old call. anet needs cgo for the API level, which the android build in `hyperbole.py` has.\n\nTested on Android 16 in Termux, MiniUPnPd 1.8 router (port-restricted), server behind a symmetric NAT (the server is Xray-core's realm implementation, same protocol). v2.13.0 logs `no NAT found` and the punch times out. This PR maps the port (`UPNP (IG1-IP1)`, 2.2 s), punches in 126 ms and connects. On Windows both builds behave the same.\n\n<details><summary>v2.13.0</summary>\n<pre><code>realm port mapping started\t{\"port\": 60905}\nrealm port mapping failed; continuing without it\t{\"error\": \"gateway discovery failed: no NAT found\"}\nrealm client STUN discovery completed\t{\"addresses\": [\"198.51.100.7:60905\"], \"duration\": \"261ms\"}\nrealm client connect request started\t{\"addresses\": [\"198.51.100.7:60905\"]}\nrealm client punch started\t{\"candidates\": [\"203.0.113.5:22869\", \"203.0.113.5:22904\", \"203.0.113.5:22905\"]}\nfailed to initialize client\t{\"error\": \"invalid config: realm.punch: punch timed out\"}\n</code></pre>\n</details>\n\n<details><summary>this PR</summary>\n<pre><code>realm port mapping started\t{\"port\": 33719}\nrealm port mapping added\t{\"gateway\": \"UPNP (IG1-IP1)\", \"port\": 33719, \"external\": \"198.51.100.7:40845\", \"duration\": \"2.242s\"}\nrealm client STUN discovery completed\t{\"addresses\": [\"198.51.100.7:33719\"], \"duration\": \"242ms\"}\nrealm client connect request started\t{\"addresses\": [\"198.51.100.7:33719\", \"198.51.100.7:40845\"]}\nrealm client punch started\t{\"candidates\": [\"203.0.113.5:22849\", \"203.0.113.5:22904\", \"203.0.113.5:22905\"]}\nrealm client punch completed\t{\"peer\": \"203.0.113.5:22851\", \"packet\": \"hello\", \"duration\": \"126ms\"}\nconnected to server\t{\"addr\": \"203.0.113.5:22851\", \"udpEnabled\": true}\n</code></pre>\n</details>\n\nThe peer's hello comes from port 22851, which isn't one of its candidates. The port-restricted router drops that on the STUN-mapped port, so it most likely came in through the UPnP mapping.\n\nLimits:\n- NAT-PMP still fails on Android 11+: go-netroute binds a netlink route socket\n- without a UPnP gateway the fallback gives up after about 4.2 s instead of right away: two SSDP searches, each waits MX 2 s + 100 ms (from the code, not measured)\n- a send error on any one multicast interface fails the whole search (goupnp's `MultiClient` uses an errgroup), as goupnp does on other platforms\n- go-nat's generic IGD path (`ssdp:all`) isn't ported\n- untested: Android 10 and older, IGD2 routers, renewal, clients inside a VpnService\n\nBuilds for android/arm64 (NDK, cgo), linux and windows; `go list -deps ./app` is unchanged on all three. Android binary +28 KiB, windows +512 B.\n\ngo-nat could run the same discovery itself (goupnp's `DiscoverDevicesCtx` takes no address list). I reported it there as libp2p/go-nat#45 and can send the change there too; if you'd rather have the fix only in go-nat, let me know. Until it lands, this keeps the workaround in one Android-only fi"
+    },
     {
      "number": 1756,
      "title": "Every server restart leaves all clients dead for 30 seconds",

@@ -1,6 +1,6 @@
 {
- "generated_at": "2026-12-18T00:34:10Z",
- "since": "2026-12-16T00:34:10Z",
+ "generated_at": "2026-12-18T09:34:50Z",
+ "since": "2026-12-16T09:34:50Z",
  "repos": {
   "net4people/bbs": {
    "issues": [],
@@ -109,6 +109,17 @@
   "XTLS/Xray-core": {
    "issues": [
     {
+     "number": 7543,
+     "title": "Config, API: Remove Protobuf config layer and replace gRPC API with HTTP/JSON API",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-01T12:11:37Z",
+     "updated_at": "2026-12-18T01:02:09Z",
+     "user": "Jasper344612",
+     "url": "https://github.com/XTLS/Xray-core/pull/7543",
+     "body": "https://github.com/XTLS/Xray-core/pull/7364#issuecomment-7190558980\n\n大工程，需要一步一步来啊\n我先解决 json->pb->structure 这个问题，并且一起把 grpc api 删除了（https://github.com/XTLS/Xray-core/pull/6481#issuecomment-4951541813 ）风扇也提过这个要改，我觉得一起删除了比较好吧，以后向外提供 REST API ~~客户端使用路上真正的拦路虎~~\n\n模型用的是 gemini Carbon 和 gpt 6.1sol (gpt主要是进行部分具体的工作和事后测试 ~~没人可以和gpt交流超过半小时~~）方向和内容都是我选的，应该算 human-led?\n\n---\n\n### 本轮改动范围\n\n1. **移除 gRPC 管理 API 与 PB 配置工具链**\n   - 删除 `app/commander`、`app/*/command`、`main/commands/all/api`、`main/commands/all/convert`、`infra/vprotogen`、`common/serial/typed_message*` 以及 `.pb` 配置文件加载支持，同步更新 CI 工作流。\n   - 顶层 `\"api\"` 字段保留解码占位并通过 `errors.PrintRemovedFeatureError` 给出明确的移除报错（避免旧配置静默启动却没有管理端口）；显式指定 `-format pb` / `-format protobuf` 直接报错退出（exit code `23`）。\n\n2. **去掉配置层的 Protobuf 往返（保留 `infra/conf` 解析层与现有内部命名）**\n   - 删除全部 72 处配置专用的 `.proto` 与 `.pb.go`，将原有的内部配置结构体、枚举和实际仍在被调用的辅助方法直接合入各包自身的 `.go` 文件（`core`、`common`、`app`、`proxy`、`transport/internet`），清理掉 `.pb.go` 遗留的大量无用 `GetXxx()`、枚举映射表等样板代码。\n   - 对外 JSON/YAML/TOML 配置写法完全不变：`infra/conf` 的 `Build()` 直接构造并返回进程内 Go 结构体指针，去掉 `serial.ToTypedMessage` -> `proto.Marshal` -> `GetInstance()` -> `proto.Unmarshal` 这一层折腾，运行时直接走 `common.CreateObject` 按类型构造实例。\n   - **保留 4 处真正的网络线协议 / 外部资产 Protobuf 不动**：`common/geodata/geodat.proto`、`proxy/vless/encoding/addons.proto`、`proxy/vless/reverse/config.proto`、`transport/internet/grpc/encoding/stream.proto`。\n\n3. **补齐去掉 `TypedMessage` 后原本隐含的校验与拷贝语义**\n   - **传输层安全配置类型校验**：新增 `internet.RegisterSecurityConfigCreator`，`StreamConfig.GetEffectiveSecuritySettings()` 按 `SecurityType` 严格核对 `tls` / `reality` 结构体类型，防止直接通过 Go 嵌入构造 `StreamConfig` 时盲取第一项或类型不匹配跳过加密包装。\n   - **运行期配置拷贝隔离**：原先 `GetInstance()` 反序列化客观上每次都会生成新副本；去掉后对启动期会原地修改默认值的配置（`CloneSocketConfig`、`ReceiverConfig`、`SenderConfig`、`tun.Config`、`vless.Multiplex`）做了拷贝隔离，确保传入同一份 `*core.Config` 多次 `core.New` 不会回写污染调用方配置。\n   - **`run -dump` 往返一致**：结构体字段补充驼峰 `json:\"...,omitempty\"` tag，`common/reflect.MarshalToJson` 原样保留声明的 JSON tag，确保 `grpcSettings` 等下划线字段在 `run -dump` 导出再加载后不丢配置。\n\n### 验证情况\n\n- `go run ./infra/vformat/main.go -mode check -pwd ./` 格式检查通过，`go build ./main` 编译通过。\n- `main`、`core`、`common/...`、`infra/conf/...`、`transport/internet`、`app/proxyman/...`、`app/observatory/...` 单元测试通过（已补充安全配置类型选择、`core.Config` 非原地污染、`run -dump` gRPC 往返、顶层 `\"api\"` 报错、拒绝 `-format pb` 的回归测试）。\n- `testing/scenarios` 下 VLESS / VMess / Socks / Shadowsocks / Reverse 等场景测试通过。"
+    },
+    {
      "number": 7674,
      "title": "XHTTP client: Make h2 look like Chromium when the TLS fingerprint is Chrome",
      "is_pr": true,
@@ -140,17 +151,6 @@
      "user": "izislesar",
      "url": "https://github.com/XTLS/Xray-core/pull/7159",
      "body": "# XHTTP: packet-down in stream-down with downlink keep-alive\n\nFollows RPRX's packet-down design in https://github.com/XTLS/Xray-core/pull/6755#issuecomment-5720463978, which was written while closing the earlier downlink-resume attempt (#6755). That attempt was rejected because \"restore connection\" is too complex, with latency, ACK and so on. This one does not attempt connection restoration at all. No reconnection, no state machine, nothing to tune: each stream-down GET stays a single request; if the GET dies, the connection dies the ordinary way.\n\n## Problem (from #4846)\n\nCDNs kill a stream-down GET on body inactivity. This matters during uploads: with packet-up the uplink posts keep flowing, but the downlink proxy payload only arrives while the origin sends, so during a pure upload the GET idles and gets cut. Same story for any target that goes quiet for a while after responding.\n\n## What this PR adds\n\nWhen enabled on both ends, the stream-down response body is cut into packet-down frames with the five elements from the design comment:\n\n- omittable session id excerpt: first 8 bytes of the session id, present on data and keep-alive frames (absent in stream-one where the session id is empty)\n- omittable packet seq: uint64, counting data/keep-alive frames per stream-down GET\n- mandatory type: data or padding\n- mandatory length: uint16\n- payload\n\nUse today is the first one from the design comment: downlink keep-alive. While the downlink has been idle for a whole period, the server writes a padding frame (base62, in the spirit of tokenish x-padding) instead of staying silent. Everything the dispatcher sends rides in data frames, which is what lets the client tell padding apart from payload safely; the seq keeps the format ready for the future uses listed in the design comment (retransmission, multi-path-down) without another wire change.\n\nh1, h2 and h3 are covered, since the framers sit on the body, not on a specific transport. stream-one gets the same treatment on its single response body. Browser dialer is out of scope for now: it has no place to read the response header that confirms the framing.\n\n## Negotiation\n\nStrictly opt-in and per request, so old servers are unaffected and nothing breaks behind middleboxes:\n\n1. client config has packetDown: XHTTP stream requests not used as pure uplink (stream-down GET, stream-one request) carry X-Packet-Down: 1\n2. server has packetDown configured and sees the marker: it answers with X-Packet-Down: 1 on the response, and frames; without the confirmed header the client never parses frames\n3. any other combination: byte-identical wire format as today\n\n## Config\n\n```jsonc\n\"xhttpSettings\": {\n  \"path\": \"/sh\",\n  \"packetDown\": {              // absent = disabled, as today\n    \"keepAlive\": true,\n    \"keepAlivePeriod\": \"10-30\",  // seconds; padded when inactive this long. defaults to 10-30\n    \"keepAliveLength\": \"24-64\"   // padding size. defaults to 24-64\n  }\n}\n```\n\nServer side is the same block in the inbound; the server only honors the feature when the client asks.\n\n## Not in this PR (deliberately)\n\n- obfs of the frames (later, per the design comment)\n- retransmission, multi-path-down, same-packet racing, ACK: the format carries seq and the session excerpt, but none of the machinery, exactly like packet-up carries seq today without using it\n- nothing about #4846's larger downlink freeze problem (the 15-20 KB per TCP connection cut): this only discards the CDN idle timer, it does not split data across connections\n\n## Tests\n\n- packet_down_test.go: frame round trip (with/without excerpt, with/without seq), byte-stream shaped like a socket, splitting payloads larger than one frame, padding skipped, malformed frame rejected, keep-alive written when idle, keep-alive suppressed while active, config normalization\n- splithttp_test.go: full listen/dial round trip with packet-down on both end (100 KiB), and the fallback case with the client setting present but the server without one\n- infra/conf: JSON un"
-    },
-    {
-     "number": 7543,
-     "title": "Config, API: Remove Protobuf config layer and replace gRPC API with HTTP/JSON API",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-01T12:11:37Z",
-     "updated_at": "2026-12-17T17:24:41Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7543",
-     "body": "https://github.com/XTLS/Xray-core/pull/7364#issuecomment-7190558980\n\n大工程，需要一步一步来啊\n我先解决 json->pb->structure 这个问题，并且一起把 grpc api 删除了（https://github.com/XTLS/Xray-core/pull/6481#issuecomment-4951541813 ）风扇也提过这个要改，我觉得一起删除了比较好吧，以后向外提供 REST API ~~客户端使用路上真正的拦路虎~~\n\n模型用的是 gemini Carbon 和 gpt 6.1sol (gpt主要是进行部分具体的工作和事后测试 ~~没人可以和gpt交流超过半小时~~）方向和内容都是我选的，应该算 human-led?\n\n---\n\n### 本轮改动范围\n\n1. **移除 gRPC 管理 API 与 PB 配置工具链**\n   - 删除 `app/commander`、`app/*/command`、`main/commands/all/api`、`main/commands/all/convert`、`infra/vprotogen`、`common/serial/typed_message*` 以及 `.pb` 配置文件加载支持，同步更新 CI 工作流。\n   - 顶层 `\"api\"` 字段保留解码占位并通过 `errors.PrintRemovedFeatureError` 给出明确的移除报错（避免旧配置静默启动却没有管理端口）；显式指定 `-format pb` / `-format protobuf` 直接报错退出（exit code `23`）。\n\n2. **去掉配置层的 Protobuf 往返（保留 `infra/conf` 解析层与现有内部命名）**\n   - 删除全部 72 处配置专用的 `.proto` 与 `.pb.go`，将原有的内部配置结构体、枚举和实际仍在被调用的辅助方法直接合入各包自身的 `.go` 文件（`core`、`common`、`app`、`proxy`、`transport/internet`），清理掉 `.pb.go` 遗留的大量无用 `GetXxx()`、枚举映射表等样板代码。\n   - 对外 JSON/YAML/TOML 配置写法完全不变：`infra/conf` 的 `Build()` 直接构造并返回进程内 Go 结构体指针，去掉 `serial.ToTypedMessage` -> `proto.Marshal` -> `GetInstance()` -> `proto.Unmarshal` 这一层折腾，运行时直接走 `common.CreateObject` 按类型构造实例。\n   - **保留 4 处真正的网络线协议 / 外部资产 Protobuf 不动**：`common/geodata/geodat.proto`、`proxy/vless/encoding/addons.proto`、`proxy/vless/reverse/config.proto`、`transport/internet/grpc/encoding/stream.proto`。\n\n3. **补齐去掉 `TypedMessage` 后原本隐含的校验与拷贝语义**\n   - **传输层安全配置类型校验**：新增 `internet.RegisterSecurityConfigCreator`，`StreamConfig.GetEffectiveSecuritySettings()` 按 `SecurityType` 严格核对 `tls` / `reality` 结构体类型，防止直接通过 Go 嵌入构造 `StreamConfig` 时盲取第一项或类型不匹配跳过加密包装。\n   - **运行期配置拷贝隔离**：原先 `GetInstance()` 反序列化客观上每次都会生成新副本；去掉后对启动期会原地修改默认值的配置（`CloneSocketConfig`、`ReceiverConfig`、`SenderConfig`、`tun.Config`、`vless.Multiplex`）做了拷贝隔离，确保传入同一份 `*core.Config` 多次 `core.New` 不会回写污染调用方配置。\n   - **`run -dump` 往返一致**：结构体字段补充驼峰 `json:\"...,omitempty\"` tag，`common/reflect.MarshalToJson` 原样保留声明的 JSON tag，确保 `grpcSettings` 等下划线字段在 `run -dump` 导出再加载后不丢配置。\n\n### 验证情况\n\n- `go run ./infra/vformat/main.go -mode check -pwd ./` 格式检查通过，`go build ./main` 编译通过。\n- `main`、`core`、`common/...`、`infra/conf/...`、`transport/internet`、`app/proxyman/...`、`app/observatory/...` 单元测试通过（已补充安全配置类型选择、`core.Config` 非原地污染、`run -dump` gRPC 往返、顶层 `\"api\"` 报错、拒绝 `-format pb` 的回归测试）。\n- `testing/scenarios` 下 VLESS / VMess / Socks / Shadowsocks / Reverse 等场景测试通过。"
     },
     {
      "number": 7685,
@@ -514,20 +514,27 @@
      "user": "konezumi0",
      "url": "https://github.com/XTLS/Xray-core/issues/7177",
      "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nWhen Xray is embedded in a process that remains alive after core.Instance.Close(), outbound gRPC ClientConns remain in globalDialerMap and are not closed.\n\nThe cache key includes *internet.MemoryStreamConfig, so fresh outbound handlers create distinct entries even for the same destination. Handler.Close() does not close or remove these clients. A retained client in reconnect/backoff can continue dialing after its owning core has stopped.\n\nThe attached synthetic test reproduces the lifetime problem on release v26.3.27 and main da2248c516c7493919e049c6ae9725f70821b025. Both normal gRPC and MultiMode are affected.\n\nEach Instance is started only once. No restart of a closed Instance is involved.\n\nEnvironment: Linux amd64, Go 1.27.2. Only synthetic loopback endpoints are used.\n\nThis is an embedding/API lifecycle bug. The attached Go test contains the complete programmatic client configurations and synthetic server, rather than separate CLI JSON files.\n[release-repro.log](https://github.com/user-attachments/files/33535490/release-repro.log)\n[repro_test.go.txt](https://github.com/user-attachments/files/33535491/repro_test.go.txt)\n\n### Reproduction Method\n\n1. Check out Xray-core v26.3.27.\n2. Download the attached repro_test.go.txt and save it as:\n   transport/internet/grpc/lifetime_repro_test.go\n3. Run:\n\n   go test ./transport/internet/grpc -run '^TestCoreCloseIsolatesGRPCClients$' -count=1 -timeout=90s\n\nThe test creates two fresh core Instances with the same gRPC endpoint and outbound tag. It verifies that ending one RPC preserves a sibling stream, then closes one Instance.\n\nExpected: the closed Instance's gRPC clients and streams terminate, while the other Instance remains usable.\n\nActual: the closed Instance's stream remains alive. Both normal and MultiMode subtests fail with:\n\"core Close left its gRPC stream alive\".\n\nThe embedding process intentionally stays alive: exiting the CLI process would hide the retained global resources.\n\n\n### Client config\n\n<details><pre><code>\nComplete programmatic client configurations are included in the attached repro_test.go.txt, in configuredCoreWithProxy()/configuredCore().\n\nThe test constructs two core.Config objects, each with an outbound manager and a freedom outbound using the grpc transport. The service name is \"lifetime\"; MultiMode is tested both disabled and enabled.\n\nThere is no separate client JSON file: the core instances are constructed directly through the Go API.\n</code></pre></details>\n\n### Server config\n\n\n<details><pre><code>\nThe complete synthetic server is included in the attached repro_test.go.txt, in syntheticServer() and echoService.\n\nIt is an in-process grpc.Server listening on 127.0.0.1 with an automatically allocated port. It registers the \"lifetime\" service with Tun and TunMulti echo streams. No TLS, authentication or external server is involved.\n\nThere is no separate server JSON file or Xray server process.\n</code></pre></details>\n\n\n### Client log\n\n<details><pre><code>\nThe complete reproduction command output is attached as release-repro.log in Description. It includes Xray debug output and both failing subtests on v26.3.27.\n</code></pre></details>\n\n\n### Server log\n\n<details><pre><code>\nNot applicable: the server is the in-process synthetic gRPC echo service defined in the attached reproducer. It has no separate logger or server process. The complete test command output is attached as release-repro."
-    },
-    {
-     "number": 7653,
-     "title": "roundRobin switches to fallbackTag when the last burstObservatory sample expires",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-12-15T06:37:48Z",
-     "updated_at": "2026-12-16T08:17:55Z",
-     "user": "exopper",
-     "url": "https://github.com/XTLS/Xray-core/issues/7653",
-     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nI use `roundRobin` with one primary outbound and a `fallbackTag`. In the test below, a connection at 59.04 s went through `primary`. The next one, at 61.05 s, went through `fallback`. No probe ran between them.\n\nI reproduced this on Xray 26.11.9 (676eaf6, linux/amd64) using only loopback. Both outbounds could carry traffic the whole time. After one successful probe, I made both the probe and the `connectivity` check fail. Xray logged `network is down` six times and [skipped all six results](https://github.com/XTLS/Xray-core/blob/v26.11.9/app/observatory/burst/healthping.go#L196-L223). The next successful probe at 62.77 s put new connections back on `primary`.\n\n[A comment on #7622](https://github.com/XTLS/Xray-core/issues/7622#issuecomment-7575144846) mentions what happens to the metrics when all samples expire. `All` and `Fail` both drop to zero, so [createResult](https://github.com/XTLS/Xray-core/blob/v26.11.9/app/observatory/burst/burstobserver.go#L37-L45) reports `Alive = false`. On a phone, that can send the first connections after a minute offline through a different exit.\n\nCould `roundRobin` keep the primary eligible when there are no valid samples left, as it [does at startup](https://github.com/XTLS/Xray-core/blob/v26.11.9/app/router/balancing.go#L46-L75) before the first observation? I'd still expect failover when there are valid samples and all of them are failures.\n\n### Reproduction Method\n\n1. Save the client config as `client.json` and the Python script under Server config as `repro.py` in the same directory. There's no separate Xray server.\n2. With `xray` on `PATH` and local ports 48201–48205 free, run `python3 repro.py`. The script uses the standard library and starts and stops its own Xray process.\n3. Compare the `selected` lines at 59 and 61 seconds. With `interval` set to `10s` and `sampling` set to `3`, the [sample lifetime](https://github.com/XTLS/Xray-core/blob/v26.11.9/app/observatory/burst/healthping.go#L240-L248) is 60 seconds. Probe times vary between runs.\n\nThe probe on port 48201 returns HTTP 204 once, then closes connections without a response for 62 seconds. The control on 48202 always closes without a response. Each test connection goes to 48205 and reads back the route name from 48203 (`primary`) or 48204 (`fallback`).\n\n### Client config\n\n<details><pre><code>\n{\n  \"log\": {\n    \"loglevel\": \"debug\",\n    \"dnsLog\": true\n  },\n  \"inbounds\": [\n    {\n      \"tag\": \"test\",\n      \"listen\": \"127.0.0.1\",\n      \"port\": 48205,\n      \"protocol\": \"tunnel\",\n      \"settings\": {\n        \"address\": \"127.0.0.1\",\n        \"port\": 48203,\n        \"network\": \"tcp\"\n      }\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"tag\": \"primary\",\n      \"protocol\": \"freedom\"\n    },\n    {\n      \"tag\": \"fallback\",\n      \"protocol\": \"freedom\",\n      \"settings\": {\n        \"redirect\": \"127.0.0.1:48204\"\n      }\n    }\n  ],\n  \"routing\": {\n    \"rules\": [\n      {\n        \"inboundTag\": [\n          \"test\"\n        ],\n        \"balancerTag\": \"b\"\n      }\n    ],\n    \"balancers\": [\n      {\n        \"tag\": \"b\",\n        \"selector\": [\n          \"primary\"\n        ],\n        \"fallbackTag\": \"fallback\",\n        \"strategy\": {\n          \"type\": \"roundRobin\"\n        }\n      }\n    ]\n  },\n  \"burstObservatory\": {\n    \"subjectSelector\": [\n      \"primary\"\n    ],\n    \"pingConfig\": {\n      \"destination\": \"http://127.0.0.1:48201/probe\",\n      \"connectivity\": \"http://127.0.0.1:48202/control\",\n      \"interva"
     }
    ],
    "comments": [
+    {
+     "id": 7826338775,
+     "issue": 7543,
+     "issue_title": "Config, API: Remove Protobuf config layer and replace gRPC API with HTTP/JSON API",
+     "created_at": "2026-12-18T00:58:46Z",
+     "user": "Jasper344612",
+     "url": "https://github.com/XTLS/Xray-core/pull/7543#issuecomment-7826338775",
+     "body": "以及，最近我还想了一个效率极低不过很安全的方式，利用 AI 的下一个token输出的概率来有意义的加密数据，找一个小模型进行修改就可以\r\n\r\n大模型文本水印（LLM Watermarking）这个技术已经广泛应用了，虽然是用来识别是否是AI产物\r\n\r\n~只是想法，效率有点太低了，等到迫不得已的时候可以用用~"
+    },
+    {
+     "id": 7826260652,
+     "issue": 7543,
+     "issue_title": "Config, API: Remove Protobuf config layer and replace gRPC API with HTTP/JSON API",
+     "created_at": "2026-12-18T00:54:33Z",
+     "user": "Jasper344612",
+     "url": "https://github.com/XTLS/Xray-core/pull/7543#issuecomment-7826260652",
+     "body": "> @Jasper344612 https://t.me/projectXtls/1829 不过说实话像浏览器的路子也就 XTLS、XHTTP/XDRIVE/XDNS 这些 HTTP-based 几乎没别的了，“每人不同协议”仅适用于以前的黑名单过滤而不适用于以后的“检查流量符合浏览器”的白名单，也就调整下填充\r\n\r\n我的意思是可以针对防火墙只拦截大众方法 https://github.com/XTLS/Xray-core/issues/2230#issuecomment-1696745992 以及可以自己vibe想要的浏览器指纹，vibe游戏联机包特征等等，以后可以百花齐放\r\n\r\n> 另外现在的 API 绕过了 Xray JSON 配置检查\r\n\r\n~过两天有空了改改~，已经做好在这个pr大战100+comment的准备了"
+    },
     {
      "id": 7825042981,
      "issue": 7674,
@@ -961,24 +968,6 @@
      "body": "Rebase"
     },
     {
-     "id": 7763864830,
-     "issue": 7653,
-     "issue_title": "roundRobin switches to fallbackTag when the last burstObservatory sample expires",
-     "created_at": "2026-12-16T08:17:54Z",
-     "user": "exopper",
-     "url": "https://github.com/XTLS/Xray-core/issues/7653#issuecomment-7763864830",
-     "body": "@Fangliding If my phone loses signal, `connectivity` fails too. Xray skips those samples, yet I can come back online with a different exit IP.\n\nIn the repro, `primary` at 59s became `fallback` at 61s without a single probe in between. The last sample just expired (`All = 0, Fail = 0`). Could we try the primary first, like at startup?"
-    },
-    {
-     "id": 7762112608,
-     "issue": 7667,
-     "issue_title": "Inbuild DNS Server can't set as wiki:\"8.8.8.8:53\"",
-     "created_at": "2026-12-16T06:57:26Z",
-     "user": "vincentng295",
-     "url": "https://github.com/XTLS/Xray-core/issues/7667#issuecomment-7762112608",
-     "body": "`udp://8.8.8.8:53`"
-    },
-    {
      "id": 7761818117,
      "issue": 7582,
      "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
@@ -986,24 +975,6 @@
      "user": "RPRX",
      "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7761818117",
      "body": "有空时再看看有没有别的末端问题吧，今天内合并，~~我会隐藏一些评论，刚刚讨论得太混乱了主要是~~"
-    },
-    {
-     "id": 7761780067,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-16T06:41:01Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7761780067",
-     "body": "~好了~\r\n"
-    },
-    {
-     "id": 7761687226,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-16T06:36:33Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7761687226",
-     "body": "算了 WithOwnerCancel() 这函数删了吧，直接写 ContextWithParents(WithoutCancel(a), ownerCtx)，注意两个参数调换位置了"
     },
     {
      "id": 7761401139,
@@ -1024,60 +995,6 @@
      "body": "我的看法是 WithOwnerCancel() 就够了，不需要的不 cancel 它不就行了，~~别加码了，我都没同意搞那个~~"
     },
     {
-     "id": 7761310349,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-16T06:17:53Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7761310349",
-     "body": "别搞 WithOwner()，代码太复杂了，它不就相当于 WithoutCancel+ContextWithParents"
-    },
-    {
-     "id": 7761273505,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-16T06:16:05Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7761273505",
-     "body": "~会错意了~，现在注释说明没加空闲超时\r\n\r\n1. **`WithOwner` / `WithOwnerCancel` 移到 `common/ctx/context.go`**，全仓调用方统一通过 `xctx` 调用（`WithOwner` 保留 `valueCtx` 元数据并把 `Done`/`Err`/`Deadline` 委托给 `ownerCtx`，`WithOwnerCancel` 直接 `context.WithCancel(WithOwner(...))`）。\r\n2. **XHTTP `PostPacket()`**：\r\n   - H1 分支去掉 `defer cancelReq()`，改用 `xctx.WithOwner(c.ctx, ctx)` 建连，返回后不再提前 cancel（连接跟随 `DefaultDialerClient.ctx`，`#6560` 的显式连接池和 idle timeout 合并后另开 PR 处理）；\r\n   - H2/H3 分支保留 `xctx.WithOwnerCancel` + `defer cancelReq()` 单次请求级取消；\r\n   - `OpenStream()` 保留 `xctx.WithOwnerCancel` + `WaitReadCloser.cancel` 单条流级取消。"
-    },
-    {
-     "id": 7761051057,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-16T06:05:08Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7761051057",
-     "body": "> ~[be7f3a0](https://github.com/XTLS/Xray-core/commit/be7f3a0bb070aa0ae0554eddd30ba0e6f9fc37ee) 加了个注释~\r\n\r\n~~所以你这改的是个啥，这不还是 defer cancel？~~\r\n\r\n另外我才发觉 WithOwnerCancel() 这函数该放 common/ctx/context.go，~~当然 import 名或许是 xctx~~"
-    },
-    {
-     "id": 7760965254,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-16T06:00:46Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7760965254",
-     "body": "或者这样感觉也还行\r\n\r\n显式空闲连接池 + 单 Timer 清理（保留 pipelining，无额外每连接协程）\r\n把 sync.Pool 换成 `mu + []*h1Entry{conn, lastUsed}`\r\n惰性淘汰：取出时若 time.Since(lastUsed) > idleTimeout，直接 Close() 丢弃并取下一条；\r\n单 Timer ：整个 DefaultDialerClient 只维护一个 time.Timer（有空闲连接时定时扫一遍超时的关掉，池空就停），不需要每条连接都挂一个定时器/协程；\r\n上限保护 + 显式关闭：限制池内最大空闲连接数，超出直接 Close()；DefaultDialerClient.Close() 时锁内摘出全部连接，锁外逐个 Close()。\r\n"
-    },
-    {
-     "id": 7760829237,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-16T05:53:29Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7760829237",
-     "body": "> ~随便抓两个 issue 都这样了，只能说这个 PR 改的清晰的 ctx 架构只是框架，末端变体情况太多了，发版后或许多达十个新 issue~\r\n\r\n~主要以前都是各显神通，找办法末端解决问题~"
-    },
-    {
-     "id": 7760799840,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-16T05:51:55Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7760799840",
-     "body": "~~随便抓两个 issue 都这样了，只能说这个 PR 改的清晰的 ctx 架构只是框架，末端变体情况太多了，发版后或许多达十个新 issue~~"
-    },
-    {
      "id": 7760451220,
      "issue": 7582,
      "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
@@ -1085,164 +1002,22 @@
      "user": "Jasper344612",
      "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7760451220",
      "body": "~be7f3a0 加了个注释~"
-    },
-    {
-     "id": 7760378331,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-16T05:29:34Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7760378331",
-     "body": "Burst Observatory这个新的commit加上了单次探测超时或返回时，ctx 立刻取消\r\n这个 #6591 解决了"
-    },
-    {
-     "id": 7760275086,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-16T05:24:13Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7760275086",
-     "body": "~~先在 defer 前加成注释吧，因为还不确定 idle timeout 该设多少~~\r\n\r\n你看下 https://github.com/XTLS/Xray-core/issues/6591 的问题这个 PR 的代码解决了没"
-    },
-    {
-     "id": 7760220498,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-16T05:21:19Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7760220498",
-     "body": "这样改呢？\r\n\r\n1. **`internet.WithOwner(ownerCtx, valueCtx)`**（[transport/internet/finalmask.go](file:///Users/saruo/other/Projects/XraySide/xtls/Xray-core/transport/internet/finalmask.go)）：\r\n   - 保留 `valueCtx` 的元数据（通过 `context.WithoutCancel` 剥离其取消链），将 `Done` / `Err` / `Deadline` 委托给 `ownerCtx`；`WithOwnerCancel` 直接简化为 `context.WithCancel(WithOwner(ownerCtx, dialCtx))`。\r\n2. **XHTTP `PostPacket()` 按协议区分生命周期**（[transport/internet/splithttp/client.go](file:///Users/saruo/other/Projects/XraySide/xtls/Xray-core/transport/internet/splithttp/client.go)）：\r\n   - **H1**：建立放进 `uploadRawPool` 的可复用连接时改用 `internet.WithOwner(c.ctx, ctx)`，`PostPacket()` 返回不再提前 cancel，连接生命周期跟随 `DefaultDialerClient.ctx`（← `Outbound Handler.ctx`）；\r\n   - **H2 / H3**：保留 `WithOwnerCancel` + `defer cancelReq()` 单次请求级取消；\r\n   - **`OpenStream()`**：保留 `WithOwnerCancel` 和 `WaitReadCloser.cancel`，单条逻辑流关闭仍可独立中断。\r\n"
-    },
-    {
-     "id": 7760056072,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-16T05:12:47Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7760056072",
-     "body": "但如果这个 conn 仅遵循上层 ctx（Outbound Handler.ctx 甚至 Instance.Ctx）的 cancel 那也废了，所以还是得靠 idle timeout"
-    },
-    {
-     "id": 7759813451,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-16T04:59:50Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7759813451",
-     "body": "~~差点点 merge，看了眼 https://github.com/XTLS/Xray-core/issues/6560 发现了不太对劲的地方~~\r\n\r\nXHTTP h1 被改成了 PostPacket() 结束就 cancel ctx，虽然若后续流程极简则可能 ctx 只管到 dial，但显然万一复杂些的话。。。"
-    },
-    {
-     "id": 7758898426,
-     "issue": 7528,
-     "issue_title": "TUN: add an optional flow admission hook",
-     "created_at": "2026-12-16T04:10:18Z",
-     "user": "yiguodev",
-     "url": "https://github.com/XTLS/Xray-core/pull/7528#issuecomment-7758898426",
-     "body": "1. 关于「缓存」的澄清：当前实现本身**没有任何缓存或白名单**，每次新建 TCP 连接或新建 UDP 流进入 `Handler.HandleConnection` 时，都会实时 callback 出去调用 `admit(source, destination)` 询问 App 是否放行（仅已建流的后续数据包不再重复问，以避开之前提到的每包回调过重问题）。如果这里说的「缓存」是指其他场景，麻烦指出，我再相应调整。\n2. 关于「挂载到 TUN 实例上」：已 rebase 到最新 `main` 并重构推送（`ab29314e`）：\n   - 移除包级全局 `RegisterFlowAdmission`，改为挂载在 `*tun.Handler` 实例字段 `flowAdmission atomic.Pointer[FlowAdmission]`，提供 `(*tun.Handler).SetFlowAdmission(f FlowAdmission)`（传 `nil` 清除），多 TUN 实例互不干扰；\n   - 在 `core/xray.go` 补充 1 行 `(*Instance).InboundManager() *inbound.Manager`（与现有的 `OutboundManager()` 对称），嵌入方可在 `core.New(config)` 之后、`server.Start()` 之前直接拿到 `*tun.Handler` 完成挂载（无全局状态、无 `ctx` 透传、也不存在首包漏检）：\n     ```go\n     server, err := core.New(config)\n     for _, h := range server.InboundManager().ListHandlers(ctx) {\n         if th, ok := h.GetInbound().(*tun.Handler); ok {\n             th.SetFlowAdmission(admit)\n         }\n     }\n     err = server.Start()\n     ```\n   - 同步更新单测（验证每次回调无缓存、多实例隔离及 `InboundManager()` 获取 `*tun.Handler`），已通过 `go vet`、`go test -race ./proxy/tun/... ./core/...` 及四平台交叉编译验证。"
-    },
-    {
-     "id": 7755873336,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-16T01:31:26Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7755873336",
-     "body": "把`transport/internet/finalmask/finalmask.go` 整个合并到外面的 `transport/internet/finalmask.go`了（原 `finalmask.Dialer` 命名为 `internet.MaskDialer`）\r\nXHTTP / XDrive / 各 FinalMask 子包全部改为直接调用 `internet.*`"
-    },
-    {
-     "id": 7755753750,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-16T01:25:21Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7755753750",
-     "body": "~~烧脑~~，传输层比如 XHTTP 的代码调个 `finalmask.WithOwnerCancel()` 看起来怪怪的，里面的 finalmask.go 内容整个合到外面吧\r\n\r\n然后真合了，ctx 只要传递就不会取不到上游资源/数据，能被感知到的主要是关了不该关的/没关该关的这俩问题，~~交给众测吧~~"
-    },
-    {
-     "id": 7755315646,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-16T01:03:35Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7755315646",
-     "body": "让他全面的扫了一遍，~~这周比较忙，没时间一点一点看~~\r\n\r\n\r\n顺着你的思路把全仓的 `WithoutCancel`、非日志 `context.Background()`、`tagged.Dialer`、`DialContext` 闭包和后台 `Ticker` 全部过了一遍，又修了三处并推送（`4d2e2e08`）：\r\n\r\n- **Geodata（`app/geodata`）**：`Instance` 从 `Instance.Ctx` 派生独立 `g.ctx`/`g.cancel`，`Close()` 先取消下载、关闭空闲连接再等 `cron` 退出；`download.go` 的 `dial` 直接透传 `ctx` 给 `tagged.Dialer`（去掉绕过 `ctx` 的 `baseCtx` 和冗余 `task.Run`）。\r\n- **XHTTP（`transport/internet/splithttp`）**：`DefaultDialerClient` 从 `dialer.ctx`（`Outbound Handler.ctx`）派生 `c.ctx`/`c.cancel`，`OpenStream`、`PostPacket` 和 H1 `dialUploadConn` 三处改用 `finalmask.WithOwnerCancel(c.ctx, ctx)`（`OpenStream` 的取消释放绑在 `WaitReadCloser.Close()`）。\r\n- **SOCKS5 UDP Associate（`proxy/socks`）**：`NewTempUDPConn` 的 `CancelAfterInactivity` 从 `context.Background()` 改为挂在当前 SOCKS5 会话 `ctx` 上。\r\n\r\n---\r\n\r\n### 全仓组件 `ctx` 完整挂载关系\r\n\r\n```text\r\nInstance.Ctx（Core 根上下文，Instance.Close() 时整体取消）\r\n├── Inbound Manager → Inbound Handler.ctx（删除入站时取消）\r\n│   ├── Inbound Proxy\r\n│   │   └── User.ctx（删除用户时取消该用户的活动连接与会话；SS2022 UDP 等可迁移会话挂 User/Handler）\r\n│   └── Worker.ctx\r\n│       └── Listener（含 FinalMask Server / XICMP Server）→ Conn / Stream ctx\r\n│           ├── 认证后关联 User.ctx（SOCKS5 临时 UDP 监听定时器也挂此 ctx）\r\n│           ├── 路由阶段 DNS 查询（挂 Conn.ctx + DNS.ctx）\r\n│           └── Dispatcher → Outbound Handler.Dispatch\r\n│\r\n├── Outbound Manager → Outbound Handler.ctx（删除出站时取消并关闭 Proxy 与 Transport）\r\n│   ├── Outbound Proxy（MASQUE 共享 Tunnel、WireGuard 设备与 bind.ctx、HTTP H2 缓存、VLESS/VMess Mux Pool、VLESS Reverse）\r\n│   ├── Transport 实例（gRPC / XHTTP DefaultDialerClient & DownloadSettings / Hysteria / XDrive / RAW / WS / HTTPUpgrade / mKCP）\r\n│   │   └── 共享物理连接 & FinalMask 长期任务（realm / udphop / xdns / xmc / xicmp / xdrive / XHTTP 在途请求）\r\n│   │       └── 脱离单次 dial ctx 取消，通过 OwnerCtx 明确挂载到 Outbound Handler.ctx\r\n│   └── 活动 Dispatch（同时关联上游请求 ctx 与 Outbound Handler.ctx；出站 DNS 查询挂 Dispatch ctx + DNS.ctx）\r\n│\r\n├── Dispatcher（DefaultDispatcher）\r\n│   └── 无常驻任务，沿用上游请求 ctx 执行嗅探、路由、分发；dialerProxy redirect 脱离单次 dial 取消，由返回的 Conn.Close() 与目标 Outbound Handler.ctx 控制\r\n│\r\n├── Router（Router.ctx ← Instance.Ctx）\r\n│   ├── 路由规则 DNS 解析（ResolvableContext 优先取请求 routing_session.Context.Ctx，兜底 Router.ctx）\r\n│   ├── WebhookNotifier（wctx ← Router.ctx，异步 POST 挂 wctx，Close() 取消并清理连接）\r\n│   └── Lua 路由脚本池（受 Router.ctx 与单次执行超时约束）\r\n│\r\n├── DNS（DNS.ctx ← Instance.Ctx）\r\n│   ├── LookupIP(ctx, ...)（同时关联调用方 ctx 与 DNS.ctx，任一取消/超时立即返回）\r\n│   ├── Nameserver 共享连接（DoH / DoT / DoQ / UDP / TCP，归属 DNS.ctx）\r\n│   ├── singleflight 共享回源查询（DoChan：等待侧各自响应请求 ctx，共享查询归属 DNS.ctx + 独立超时）\r\n│   └── 后台过期缓存刷新（pull，归属 DNS.ctx + 独立超时）\r\n│\r\n├── Observatory（o.ctx ← Instance.Ctx，Close() 取消）\r\n│   └── Probe.ctx（单次 5s 超时）→ HTTP 请求 & tagged.Dialer → Dispatcher → 目标 Outbound Handler.Dispatch\r\n│\r\n├── BurstObservatory（HealthPing.ctx ← Instance.Ctx，StopScheduler()/Close() 取消）\r\n│   └── Round.ctx（新一轮自动取消上一轮）→ MeasureDelay / tagged.Dialer / checkConnectivity → Dispatcher → 目标 Outbound Handler.Dispatch\r\n│\r\n├── Geodata（g.ctx ← Instance.Ctx，Close() 取消并清理连接再等 cron 退出）\r\n│   └── 定时资产下载 HTTP/2 请求（挂 g.ctx + 握手超时）→ tagged.Dialer → Dispatcher → 目标 Outbound Handler.Dispatch\r\n│\r\n├── Commander（c.ctx ← Instance.Ctx）\r\n│   └── gRPC API Server（TCP/Unix 与内部 OutboundListener，Close() 关闭监听与服务；TestRoute 异步 Publish 使用 4s 超时）\r\n│\r\n├── Metrics（p.ctx ← Instance.Ctx）\r\n│   └── HTTP Metrics Server（TCP 与内部 OutboundListener，Close() 关闭监听与服务）\r\n│\r\n└── Stats / Log / Policy / Version（构造期接收 Instance.Ctx）\r\n    └── Stats（channel 广播协程）与 Log（后台写入/清理）由 Close() 停止；Policy / Version 无常驻连接\r\n```\r\n\r\n**补充说明（未在本次改动的历史项）**：\r\n- `transport/internet/tls/config.go` 的 `setupOcspTicker`（`GetTLSConfig` 本身不接 `ctx`，会起常驻证书热重载/OCSP ticker）属于 TLS 配置层原有问题，后续单独清理更合适。\r\n- `transport/internet/tls/ech.go` 的全局共享 ECH 查询自带 5s/30s 有限超时，`DialTLSContext` 正常透传 `ctx`。"
-    },
-    {
-     "id": 7755171614,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-16T00:56:22Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7755171614",
-     "body": "> 我的意思是它应当举一反三，比如现在 geodata 没提到、XHTTP 没提到，~虽然提到所有的也不现实但毕竟提到了 XDRIVE 所以~\r\n\r\n~~马上鞭策一下他~~"
-    },
-    {
-     "id": 7755043568,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-16T00:50:06Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7755043568",
-     "body": "我的意思是它应当举一反三，比如现在 geodata 没提到、XHTTP 没提到，~~虽然提到所有的也不现实但毕竟提到了 XDRIVE 所以~~"
-    },
-    {
-     "id": 7720204408,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-15T01:40:47Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7720204408",
-     "body": "~~这个pr真是改的憔悴了~~\r\n\r\n> 终于梳理清晰了都这么复杂，~可想而知旧代码该有多屎~，不过区分是否有 finalmask 还是有点膈应，按之前 [#6877 (comment)](https://github.com/XTLS/Xray-core/pull/6877#issuecomment-5970307060) 说的 Finalmask 把 internet 代码吸进来吧，它的函数也规范命名 Dial/Listen TCP/UDP，确认一下 v2rayNG 仍然能自定义 dialer\r\n\r\n 改好了：\r\n 1. 把 `FinalMask` 调度层直接放进了 `transport/internet`（并匿名嵌入到 `MemoryStreamConfig`），原来 `memory_settings.go` 里互相注入的那四个回调、各传输协议里的 `if FinalMask != nil` 分支，以及重复的 UDP `PacketConn` 转换逻辑都删掉了（净减 200+ 行）。\r\n 2. 所有传输协议的拨号/监听统一走 `FinalMask` 的 `DialTCP`/`DialUDP`/`ListenTCP`/`ListenUDP`（零值可用，无 Mask 时直接透传系统拨号/监听，不拆不包，保持原连接类型和 UDP FullCone 行为）。\r\n 3. v2rayNG 用的 `internet.UseAlternativeSystemDialer`、`RegisterDialerController`、`RegisterListenerController` 入口和签名都没变，实测自定义 Dialer（包括直接返回原生 `*net.UDPConn` 叠 `udphop`）和 `dialerProxy` 都正常。\r\n \r\n \r\n\r\n按`51047f7b`整理后的出入站链路说明：\r\n\r\n### 1. 出站（Dial）\r\n- **带“传输方式”的出站（`DialTCP`）**：`raw` / `xhttp` / `grpc` / `websocket` / `httpupgrade` / `mkcp` / `hysteria` / `masque` / `xdrive`\r\n  `proxy` → `outbound.Handler.DialTCP` → `internet.DialTCP` → `Transports[protocol].Dial`（默认 `raw.Dial`）→ 传输层统一走 `streamSettings.FinalMask.DialTCP` / `DialUDP` → TLS / REALITY / Header 伪装\r\n- **直发裸 UDP（`DialUDP`）**：Freedom(UDP) / Socks(UDP) / SS(UDP) / SS2022(UDP) / DNS(UDP)（不经过 `Transports` 传输方式层）\r\n  `proxy` → `outbound.Handler.DialUDP` → `internet.DialUDP` → `FinalMask.DialUDP`\r\n- **特殊直连出站**：`wireguard` 自己直接走 `streamSettings.FinalMask.DialUDP`（用 `internet.PacketConnFromConn` 转 `net.PacketConn` 交给 wireguard-go）。\r\n- **统一底层 `FinalMask.DialTCP / DialUDP` → `internet.DialSystem`**：\r\n  - 无 Mask 时直接透传 `internet.DialSystem`（不拆不包，保留原始连接类型）；有 Mask 时在底层连接外层套 Mask 链（UDP Mask 内部拨号经 `finalmask.Dialer` 统一返回 `net.PacketConn` + `net.Addr`）\r\n  - `internet.DialSystem`：\r\n    - 配了 `dialerProxy` → `redirect` → 目标出站 `Handler.Dispatch`\r\n    - 否则 → DNS 解析 → `effectiveSystemDialer.Dial`（支持 `UseAlternativeSystemDialer` 自定义；默认 TCP 走 `net.Dialer.DialContext`，**UDP 走 `lc.ListenPacket` 返回 `PacketConnWrapper`，保持 FullCone**）\r\n\r\n### 2. 入站（Listen）\r\n- **带“传输方式”的入站（`ListenTCP`）**：`raw` / `xhttp` / `grpc` / `websocket` / `httpupgrade` / `mkcp` / `hysteria` / `masque` / `xdrive`\r\n  `inboundWorker` → `internet.ListenTCP` → `Transports[protocol].Listen`（默认 `raw.ListenTCP`）→ 传输层统一走 `streamSettings.FinalMask.ListenTCP` / `ListenUDP` → 回调 `inboundWorker.handle` → `proxy.Process`\r\n- **直收裸 UDP（`ListenUDP`）**：（不经过 `Transports` 传输方式层）\r\n  `inboundWorker` → `internet.ListenUDP` → 内部 `listenUDPHub`（`FinalMask.ListenUDP`）→ 按来源 IP:Port 拆会话 → 回调 `inboundWorker.handle` → `proxy.Process`\r\n- **特殊无监听端口入站**：`tun` 走 `Proxy.Start()` 直接读写虚拟网卡，不经过 `inboundWorker`。\r\n- **统一底层 `FinalMask.ListenTCP / ListenUDP` → `internet.ListenSystemTCP / ListenSystemUDP`**：\r\n  - 无 Mask 时直接透传系统监听；有 Mask 时在底层 `net.Listener` / `net.PacketConn` 外层套 Mask 链（并应用 `SocketSettings`）。\r\n\r\n### 小结\r\n现在整条链路完全对称且收口到 `FinalMask`：\r\n- 上层：**`DialTCP`/`ListenTCP` 走 `Transports[protocol]`（含所有传输方式），`DialUDP`/`ListenUDP` 直接走裸 UDP**；\r\n- 底层：**所有传输层和裸 UDP 统一只调 `FinalMask.DialTCP / DialUDP / ListenTCP / ListenUDP`**（不再各自判断 `FinalMask != nil`），由 `FinalMask` 统一衔接 `DialSystem` / `ListenSystemTCP` / `ListenSystemUDP`。\r\n\r\n"
-    },
-    {
-     "id": 7684511935,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-14T01:24:13Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7684511935",
-     "body": "每个点位已知上文，从 ctx 取出上文结构体指针后直接解引用、不要判断是不是 nil，必定非 nil 的成员也是，该 panic 就 panic"
-    },
-    {
-     "id": 7671818388,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-13T12:01:57Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7671818388",
-     "body": "reality 也提交pr了\r\n"
-    },
-    {
-     "id": 7671811698,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-13T12:01:29Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7671811698",
-     "body": "@RPRX 可以合了\r\n\r\n~~终于复活了~~"
-    },
-    {
-     "id": 7653977454,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-12T15:10:36Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7653977454",
-     "body": "我认为这里很大一部分是对 https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7500425251 这里抽象的简化，以及一些零散内容的整理（比如这里的ctx和instance）\r\n之前的架构没有考虑到我们会涉及到这么底层的内容 :[离了个大谱我他妈震惊，后面的代码若想干点啥高级的不就只能写成一坨吗，当初 v2ray 设计成这样可能是因为一开始没搞底层传输](https://github.com/XTLS/Xray-core/pull/7364#issuecomment-7190558980) \r\n以及这里的instance，之前dependency.go 实际上维护着对instance组件的引用，用来避免循环依赖，现在通过一个简易的拆分 ,删除了 proxy/dependencies.go 以及相关 ctx key 和转换逻辑，也避免了逐层传递大量组件参数。\r\n以及ctx的改进，有利于跨层参数传递 [有高手比如 TCP worker callback proxy inbound handler 竟然只传 conn 不传 ctx，？离了个大谱我他妈震惊，后面的代码若想干点啥高级的不就只能写成一坨吗](https://github.com/XTLS/Xray-core/pull/7364#issuecomment-7190558980) 以及以后更多底层功能的实现\r\n\r\n> I ran into this problem repeatedly while working on Multiplex and DispatchLink(). You can cut a substantial amount of code from one component, move its responsibilities into another, add a few wrappers and end up with a more complicated system overall.\r\n\r\n所以这里实际上我们砍掉了一个中间件，并且增加的新包 instance实际上是原来core的一部分，而 dependency实际上是一个用于兼容架构的中间件。\r\n\r\n~~以及ctx的修改实际上减少了很多的系统复杂度~~\r\n\r\n~~个人看法~~\r\n\r\n并且我支持你这里说的对udp的进一步优化 ~~我的意思是，这个pr已经很臃肿了，可能后面instance的修改也要拆出去一个新的pr~~\r\n~~同时处理这么多任务我的脑力和token都要燃尽了~~\r\n\r\n~~rprx感觉还有很多想要改的东西，不过毕竟是开源社区，要一个pr一个pr的改进~~\r\n\r\n当然，还得看 RPRX怎么说\r\n"
-    },
-    {
-     "id": 7644214813,
-     "issue": 7582,
-     "issue_title": "Refactor: New ctx mechanism (clearly derive/mount layer by layer, better acquiring upstream objects and monitoring proper done->close); Simplify the whole listen & dial chain",
-     "created_at": "2026-12-12T04:16:27Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7582#issuecomment-7644214813",
-     "body": "> Improve productivity\r\n\r\n~~这是啥，怎么抽搐了~~"
     }
    ]
   },
   "amnezia-vpn/amnezia-client": {
    "issues": [
+    {
+     "number": 3270,
+     "title": "Daemon deadlock when passing a long list of split tunneling IP rules to kernel",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-10-10T13:27:45Z",
+     "updated_at": "2026-12-18T09:06:07Z",
+     "user": "PhoenixWhitebrow",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3270",
+     "body": "**Describe the bug**\nThe issue manifests when trying to pass a long list of bypass IPs/ranges to AmneziaAPN.service.  \nIt seems that the daemon's context buffer, which is only 1024 bits, being overflown trying to handle hundreds of replies from the kernel at the same millisecond when passing all the ip route rules at the same time.\n\nAlso, if the list of ranges contain the overlapping ranges, the daemon goes to deadlock after receiving the error from kernel. It's technically another issue, but it might be fixed alongside the main bug. \n\nLooks like deadlock happens in both cases due to this part of code in the [client/platforms/linux/daemon/linuxroutemonitor.cpp](https://github.com/amnezia-vpn/amnezia-client/blob/dev/client/platforms/linux/daemon/linuxroutemonitor.cpp#L170):\n```\n    if (rtm->rtm_type == RTN_THROW) {\n    QString gateway = NetworkUtilities::getGatewayAndIface().first;\n    if (gateway.isEmpty()) {\n        logger.warning() << \"No default gateway available, skipping exclusion route\";\n        return false; // <-- THIS!\n    }\n```\n\n**To Reproduce**\nSteps to reproduce the behavior:\n1. Go to AmneziaVPN GUI\n2. Click on 'Split tunneling disabled'\n3.  Click on 'Site-based split tunneling'\n4. Click on '⋮'\n5. Click on 'Import'\n6. Click on 'Replace site list'\n7. Select JSON file containing rules for at least 108 addresses\n8. Enable the 'Split tunneling' killswitch\n9. Click on '🏠'\n10. Click on 'Connect'\n11. In Terminal execute command: `sudo journalctl -u AmneziaVPN.service -n 350 --no-pager`\n\n**Expected behavior**\n1. In the logs after each line with \n'[DEBUG] AmneziaVPN LinuxRouteMonitor : Adding exclusion route for {ip_range}' \nthere is a line with \n'Gateway  {ip}  for interface  {interface}';\n2. All the split tunneling rules are applied and work properly;\n3. After flushing split-tunneling rules in GUI and adding a single domain to the rules, and then disconnecting and reconnecting to the tunnel all the split tunneling, the new split-tunneling rule is applied and work properly;\n\n**Actual behavior**\n1. In the logs after about 107 successfully applied rules, errors start to appear: \n'[DEBUG] AmneziaVPN LinuxRouteMonitor : Adding exclusion route for {ip_range}' \n`Error in received packet: Numerical argument out of domain`\n`[WARNING] AmneziaVPN LinuxRouteMonitor : No default gateway available, skipping exclusion route`;\n2. Split tunneling doesn't work;\n3. After flushing split-tunneling rules in GUI and adding a single domain to the rules, and then disconnecting and reconnecting to the tunnel all the split tunneling, the new split-tunneling rule doesn't work; \n_Note:_ To make split tunneling work again you need to kill the AmneziaVPN (GUI) process, stop the AmneziaVPN.service, restart NetworkManager, start AmneziaVPN.service and start the GUI again. \n\n**Log files**\n[daemon.log](https://github.com/user-attachments/files/33282791/daemon.log)\n\n**Desktop (please complete the following information):**\n - OS: Arch Linux, KDE Plasma 6.7.5, NetworkManager, systemctl-resolved, nft\n - Version 5.0.3.0\n\n**Server (please complete the following information):**\n - AmneziaVPN Premium servers (AmneziaWG protocol)\n\n**Additional context**\nThis is critical when trying to apply complex split tunneling rules including a long list of ranges, for example, containing a full or partial list of country-specific IPs. \n"
+    },
     {
      "number": 3605,
      "title": "Incorrect split tunneling",
@@ -1506,75 +1281,18 @@
      "user": "C1nderC0ated",
      "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3599",
      "body": "**Describe the bug**\n\nOn a Premium VLESS location, UDP traffic like Discord voice gets around 0.8–2 s of delay whenever something downloads through the tunnel. When the tunnel is idle it's about 70 ms. Discord voice and UDP games lag for as long as the download runs.\n\nThe XHTTP config that the gateway hands out has `\"xmux\": {\"maxConnections\": 4}`, so all streams share a few connections: we counted 4 connections to the server when idle and 5 during a download. Changing it to `\"xmux\": {\"maxConcurrency\": 1}` (one stream per connection) helped, but only together with a Windows TCP setting. Numbers below.\n\n**To Reproduce**\n\n1. Connect to a Premium VLESS location (ours: Netherlands, XHTTP + Reality).\n2. Through the tunnel, send a UDP probe every 100 ms and record the round trip. We used STUN binding requests to 162.159.207.0:3478 (Cloudflare).\n3. While that runs, start 4 parallel downloads for about 11 s (we used `curl` on `https://fsn1-speed.hetzner.com/1GB.bin`, about 76 Mbit/s in total).\n4. Compare the round trips during the download with the idle ones.\n\nResults during the download (one run each):\n\n| xmux | Windows TCP auto-tuning | median | p90 | max |\n|---|---|---|---|---|\n| `maxConnections: 4` (as delivered) | `normal` (default) | ~800 ms | ~1000 ms | 1–2 s |\n| `maxConnections: 4` | `restricted` | ~95 ms | ~330 ms | ~700 ms |\n| `maxConcurrency: 1` | `normal` | 2109 ms | | 3031 ms |\n| `maxConcurrency: 1` | `restricted` | 87 ms | 104 ms | 253 ms |\n\nA second run of the last row gave 85 / 94 / 225 ms. No probe was lost in either run of that row, and the download speed was the same as with the delivered config.\n\nSo the biggest effect comes from auto-tuning (`netsh int tcp set global autotuninglevel=restricted`). Our guess is that it caps the receive window of xray's own connections to the server, so less download data is queued ahead of the voice packets; we didn't check where the queue is. The xmux change only helps on top of it, where it brought p90 from ~330 to ~100 ms and the max from ~700 to ~250 ms. With `maxConcurrency: 1` we saw 23–33 connections to the server instead of 4–5.\n\n**Expected behavior**\n\nVoice and games stay usable while a download runs.\n\n**Proposal**\n\n1. Ship `\"xmux\": {\"maxConcurrency\": 1}` in Premium XHTTP configs instead of `{\"maxConnections\": 4}`, or let Premium users change xmux. The client already has an xmux page (`PageProtocolXrayXmuxSettings.qml`), but Premium servers open `PageSettingsApiServerInfo`, which has no link to the protocol settings.\n2. Keep a user's xmux change when the gateway sends a fresh config. Editing the stored config works (`xmux` in `last_config`, plus `xmux_max_concurrency_min/max = 1` and `xmux_max_connections_min/max = 0`), but switching the Premium country or protocol, or a key refresh, puts `maxConnections: 4` back.\n3. Maybe mention the auto-tuning setting in the Windows docs, since it was the largest improvement here.\n4. Untested, server side: if the Premium servers use CUBIC, BBR might cut this kind of queueing for downloads. We can't try that from the client.\n\n**Desktop**\n - OS: Windows 11\n - Version: 5.1.1.10 (at the time of the measurements)\n\n`tun2socks.exe` was replaced with a patched v2.7.0 build during these tests (see #3146). We haven't repeated them with the stock one, because it crashes with Error 804 after about an hour here.\n\n**Server**\n - Amnezia Premium, Netherlands, VLESS over XHTTP + Reality"
-    },
-    {
-     "number": 3595,
-     "title": "Each Update Crashes the App on Windows 11 - It Hangs While Trying to Connect to a VPN",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-15T23:48:11Z",
-     "updated_at": "2026-12-16T04:57:11Z",
-     "user": "msctr2020",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3595",
-     "body": "**Describe the bug**\nWhenever a new version of the client comes out, the app become just unusable: and this problems persists for half a year already: each time there's an update pending of which a user is not aware of, starting the client and connecting to a VPN leads to this bug where the client is trying to connect to a server and just hangs in this state. Today it was even more severe than usual because I couldn't even kill the process via Task Manager!\n\n**To Reproduce**\nSteps to reproduce the behavior:\n1. There's an update you are not aware of.\n2. You casually connect to a VPN server (Amnezia Premium ones).\n3. The app hangs for indefinite time, and can NOT be closed.\n\n**Expected behavior**\n1. The app checks whether it's up-to-date and does not run VPN on outdated client with notification - which is a poor solution because some users might get locked out in an internet where github does not work consistently, OR\n2. It's back compatible for the VPN servers - that's a good solution and does not hang.\n3. In general, it shall never hang at all, which is a sign of just poor engineering and unreliable software.\n\n\n**Desktop (please complete the following information):**\n - OS: the newest Windows 11 Pro up to date on 16.12.2026.\n\n\n**Server (please complete the following information):**\n - OS: Any server available with Amnezia Premium subscription.\n\n**Additional context**\nThis is just frustrating, the bug is very old and I am writing after at least a third time it hanged and even could not be killed unless restarting the system.\n"
-    },
-    {
-     "number": 3440,
-     "title": "fix: refresh external IP and proxy config in start.sh",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-11-09T09:18:40Z",
-     "updated_at": "2026-12-16T04:28:01Z",
-     "user": "yp-amnezia",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3440",
-     "body": ""
-    },
-    {
-     "number": 3585,
-     "title": "fix(SR-28): windows quote service path in IFW installer",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-14T07:35:53Z",
-     "updated_at": "2026-12-16T04:26:40Z",
-     "user": "yp-amnezia",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3585",
-     "body": ""
-    },
-    {
-     "number": 3541,
-     "title": "fix: minimize to tray when closing from the taskbar",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-11-30T06:25:35Z",
-     "updated_at": "2026-12-16T04:22:05Z",
-     "user": "yp-amnezia",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3541",
-     "body": ""
-    },
-    {
-     "number": 3596,
-     "title": "chore: update awg-go to 3.1.20261116",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-16T04:14:19Z",
-     "updated_at": "2026-12-16T04:14:19Z",
-     "user": "vkamn",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3596",
-     "body": ""
-    },
-    {
-     "number": 3311,
-     "title": "feat: add free users login via email",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-10-22T08:46:24Z",
-     "updated_at": "2026-12-16T04:05:05Z",
-     "user": "NickVs2015",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3311",
-     "body": ""
     }
    ],
    "comments": [
+    {
+     "id": 7835782749,
+     "issue": 3270,
+     "issue_title": "Daemon deadlock when passing a long list of split tunneling IP rules to kernel",
+     "created_at": "2026-12-18T09:06:07Z",
+     "user": "LehaSvet",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3270#issuecomment-7835782749",
+     "body": "Same problem here. Devs please approve this or fix it your way."
+    },
     {
      "id": 7822228341,
      "issue": 3605,
@@ -1664,24 +1382,6 @@
      "user": "L34T",
      "url": "https://github.com/amnezia-vpn/amnezia-client/issues/2607#issuecomment-7771101453",
      "body": "This issue also reproduces on **Windows 10** with **AmneziaVPN 5.1.1.10 (`c71e65d9c`)** using the **AmneziaWG** protocol (`VpnAllExceptSites`) and a dual-stack hostname endpoint.\n\n### Observed behavior (from `AmneziaVPN-service.log`, endpoints/keys/timestamps anonymized)\n\n1. **First attempt (hostname resolves to IPv6, handshake fails):**\n   ```text\n   [00:00:00.309Z] [INFO] AmneziaVPN tunnel.dll : [TUN] [AmneziaVPN] Startup complete\n   [00:00:00.955Z] [DEBUG] AmneziaVPN WindowsRouteMonitor : Adding exclusion route for 2001:db8::1/128\n   [00:00:00.955Z] [DEBUG] AmneziaVPN WireguardUtilsWindows : Configuring peer <PEER_KEY_HEX> via 2001:db8::1\n   [00:00:01.065Z] [INFO] AmneziaVPN tunnel.dll : [TUN] [AmneziaVPN] IPC error -22: failed to set endpoint 2001:db8::1:51820: too many colons in address\n   [00:00:04.740Z] [DEBUG] AmneziaVPN Daemon : Checking for handshake...\n   [00:00:04.740Z] [DEBUG] AmneziaVPN Daemon : awaiting <PEER_PUBLIC_KEY>\n   ```\n   The daemon remained stuck in `Checking for handshake...` until manual deactivation ~29s later, where route cleanup also referenced the IPv6 address:\n   ```text\n   [00:00:29.940Z] [DEBUG] AmneziaVPN WindowsRouteMonitor : Deleting exclusion route for 2001:db8::1\n   [00:00:29.941Z] [ERROR] AmneziaVPN WindowsRouteMonitor : Failed to delete route to 2001:db8::1/128 result: 2\n   ```\n\n2. **Immediate second attempt (hostname resolves to IPv4, succeeds in ~2s):**\n   ```text\n   [00:00:33.909Z] [DEBUG] AmneziaVPN WindowsRouteMonitor : Adding exclusion route for 198.51.100.1/32\n   [00:00:34.068Z] [INFO] AmneziaVPN tunnel.dll : [TUN] [AmneziaVPN] peer(<PEER_SHORT>) - Received handshake response\n   [00:00:38.266Z] [DEBUG] AmneziaVPN LocalSocketController : Handshake completed with: <PEER_PUBLIC_KEY>\n   ```\n\n### Likely root cause\n\n`Configuring peer ... via 2001:db8::1` directly confirms that the IPv6 address was stored in `config.m_serverIpv4AddrIn` (logged at [`wireguardutilswindows.cpp#L161-L162`](https://github.com/amnezia-vpn/amnezia-client/blob/48ce47943bf27da65dfc7e0dd7e2977d36745ab7/client/platforms/windows/daemon/wireguardutilswindows.cpp#L161-L162)):\n\n- In [`localsocketcontroller.cpp#L155-L156`](https://github.com/amnezia-vpn/amnezia-client/blob/48ce47943bf27da65dfc7e0dd7e2977d36745ab7/client/mozilla/localsocketcontroller.cpp#L155-L156), `serverIpv6AddrIn` is commented out and `wgConfig.value(amnezia::configKey::hostName)` is assigned unconditionally to `serverIpv4AddrIn` regardless of address family.\n- In [`wireguardutilswindows.cpp#L172-L175`](https://github.com/amnezia-vpn/amnezia-client/blob/48ce47943bf27da65dfc7e0dd7e2977d36745ab7/client/platforms/windows/daemon/wireguardutilswindows.cpp#L172-L175) (same logic in [`wireguardutilslinux.cpp#L251-L254`](https://github.com/amnezia-vpn/amnezia-client/blob/48ce47943bf27da65dfc7e0dd7e2977d36745ab7/client/platforms/linux/daemon/wireguardutilslinux.cpp#L251-L254) and [`wireguardutilsmacos.cpp#L251-L254`](https://github.com/amnezia-vpn/amnezia-client/blob/48ce47943bf27da65dfc7e0dd7e2977d36745ab7/client/platforms/macos/daemon/wireguardutilsmacos.cpp#L251-L254)):\n  ```cpp\n  if (!config.m_serverIpv4AddrIn.isNull()) {\n    out << \"endpoint=\" << config.m_serverIpv4AddrIn << \":\";\n  } else if (!config.m_serverIpv6AddrIn.isNull()) {\n    out << \"endpoint=[\" << config.m_serverIpv6AddrIn << \"]:\";\n  }\n  ```\n  Because `m_serverIpv4AddrIn` is non-null and holds an IPv6 literal, the first branch is taken and `endpoint=` is formatted without `[...]`.\n\n### Possible fix options\n\n1. **Minimal fix at UAPI formatting (`wireguardutils*`):** check `QHostAddress(addr).protocol() == QAbstractSocket::IPv6Protocol` when formatting `endpoint=` (instead of assuming `m_serverIpv4AddrIn` is always IPv4) and bracket IPv6 literals accordingly.\n2. **Cleaner separation at config construction (`localsocketcontroller.cpp`):** route the resolved address to `serverIpv4AddrIn` or `serverIpv6AddrIn` based on `QHostAddress::protocol()`. Note: if `m_serverIpv4AddrIn` can be null/empty, [`w"
-    },
-    {
-     "id": 7759758187,
-     "issue": 3595,
-     "issue_title": "Each Update Crashes the App on Windows 11 - It Hangs While Trying to Connect to a VPN",
-     "created_at": "2026-12-16T04:56:42Z",
-     "user": "oncceh",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3595#issuecomment-7759758187",
-     "body": "> У меня в последнее время клиент иногда тоже зависал во время подключения. Помогла только перезагрузка.\n\nТоже. Похоже нужно больше ошибок создать чтобы править начали"
-    },
-    {
-     "id": 7755583161,
-     "issue": 3595,
-     "issue_title": "Each Update Crashes the App on Windows 11 - It Hangs While Trying to Connect to a VPN",
-     "created_at": "2026-12-16T01:16:40Z",
-     "user": "Vitalik93",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3595#issuecomment-7755583161",
-     "body": "У меня в последнее время клиент иногда тоже зависал во время подключения. Помогла только перезагрузка."
     }
    ]
   },
@@ -1730,63 +1430,9 @@
      "user": "QChiba",
      "url": "https://github.com/HyNetworks/hysteria/pull/1711",
      "body": "## Problem\n\nWith `udpTProxy`, QUIC to proxied destinations often never completes. Clients that use a post-quantum key share (X25519MLKEM768, the default in current Chrome/Firefox, curl + OpenSSL 3.5) send a ClientHello that spans **two datagrams**, back-to-back.\n\n`ListenAndServe` only expects the first packet of a src/dst pair. `newPair` then dials a transparent socket that takes over the pair through `-m socket --transparent`. The second datagram arrives before that socket exists, so it also lands on the listener and `newPair` opens a **second** hysteria UDP session for the same pair. The server receives the two ClientHello halves from two different source addresses and the handshake stalls.\n\n## Fix\n\nThe listener tracks active pairs (`sync.Map`, src/dst key). Packets for a pair that already exists go through that pair's session instead of creating a new one. `HyUDPConn.Send` is documented as not thread-safe, so sends are serialized per pair: the listener and the pair's forwarding goroutine can now both send. The entry is removed when forwarding ends, with `CompareAndDelete` so a newer pair isn't removed by mistake.\n\n## Testing\n\nTested on Linux arm64 router, standard TPROXY rules (`-m socket --transparent` mark, TPROXY to the listener). Client: curl 8.14.1 / OpenSSL 3.5, `--http3-only https://quic.nginx.org/`:\n\n| ClientHello | before | after |\n|---|---|---|\n| `--curves X25519` (1 datagram) | 200 h3, 1 session | 200 h3, 1 session |\n| `--curves X25519MLKEM768` (2 datagrams) | timeout, 2 `UDP transparent proxy connect` for the same pair | 200 h3 in ~0.15 s, 1 session (3/3 runs) |\n\nReal browsing (YouTube, Google, Facebook over HTTP/3) also works now through TPROXY. `go vet ./app/internal/tproxy/` is clean."
-    },
-    {
-     "number": 1688,
-     "title": "chore(deps): bump github.com/database64128/tfo-go/v2 from 2.3.3 to 2.4.1",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-09-28T06:52:45Z",
-     "updated_at": "2026-12-16T06:52:52Z",
-     "user": "dependabot[bot]",
-     "url": "https://github.com/HyNetworks/hysteria/pull/1688",
-     "body": "Bumps [github.com/database64128/tfo-go/v2](https://github.com/database64128/tfo-go) from 2.3.3 to 2.4.1.\n<details>\n<summary>Commits</summary>\n<ul>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/a9b369fdafbdb1db392b7fff322224202c21bb27\"><code>a9b369f</code></a> 🧼 all: cleanup</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/2a0a701c760003ffd1d2259396e81970b971ee8f\"><code>2a0a701</code></a> 🍐 all: unify method names and simplify code</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/6eb76a98c5a6540d2acb74caae5f5a75886d747a\"><code>6eb76a9</code></a> 🫧 all: use netip types directly</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/c31e7d4736cd3412504f1ec6fee98ded86b55515\"><code>c31e7d4</code></a> 🪠 tests: add TestDialWrongNetworkError</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/a79656f404f952d064f3dcdce213122eebe6c656\"><code>a79656f</code></a> 🐡 all: fix zero netip.AddrPort handling</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/f86a3fac5c17882cf7aa9f99c97943355d5b23a9\"><code>f86a3fa</code></a> 🦈 tests: cover Dialer.DialTCP</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/30478167068e08f6e39caf103074d8f455233a6a\"><code>3047816</code></a> 🐧 all: fix Dialer.DialTCP not calling control functions</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/b5e75696ae1a708c3043c210a930a47c452edc98\"><code>b5e7569</code></a> 🏗️ gh-actions: cleanup</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/4e2e410172043c91b5b530f2cc87e0b97b206f20\"><code>4e2e410</code></a> 🔼 Update module golang.org/x/sys to v0.48.0</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/498aa0d59c9b36aebe15f82555fb3340044f7f32\"><code>498aa0d</code></a> 🏗️ gh-actions: test with tag tfogo_checklinkname0 on all supported go versions</li>\n<li>Additional commits viewable in <a href=\"https://github.com/database64128/tfo-go/compare/v2.3.3...v2.4.1\">compare view</a></li>\n</ul>\n</details>\n<br />\n\n\n> **Note**\n> Automatic rebases have been disabled on this pull request as it has been open for over 30 days.\n"
-    },
-    {
-     "number": 1753,
-     "title": "chore(deps): bump github.com/database64128/tfo-go/v2 from 2.3.3 to 2.4.2",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-16T06:52:46Z",
-     "updated_at": "2026-12-16T06:52:47Z",
-     "user": "dependabot[bot]",
-     "url": "https://github.com/HyNetworks/hysteria/pull/1753",
-     "body": "Bumps [github.com/database64128/tfo-go/v2](https://github.com/database64128/tfo-go) from 2.3.3 to 2.4.2.\n<details>\n<summary>Commits</summary>\n<ul>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/44440d555386a8a108ef9372076ced3a2e7497ee\"><code>44440d5</code></a> 🔼 Update module golang.org/x/sys to v0.49.0</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/617af48764f976796ce921db5620c835d52aab33\"><code>617af48</code></a> 🧅 all: fix address family filtering when laddr is specified</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/a9b369fdafbdb1db392b7fff322224202c21bb27\"><code>a9b369f</code></a> 🧼 all: cleanup</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/2a0a701c760003ffd1d2259396e81970b971ee8f\"><code>2a0a701</code></a> 🍐 all: unify method names and simplify code</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/6eb76a98c5a6540d2acb74caae5f5a75886d747a\"><code>6eb76a9</code></a> 🫧 all: use netip types directly</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/c31e7d4736cd3412504f1ec6fee98ded86b55515\"><code>c31e7d4</code></a> 🪠 tests: add TestDialWrongNetworkError</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/a79656f404f952d064f3dcdce213122eebe6c656\"><code>a79656f</code></a> 🐡 all: fix zero netip.AddrPort handling</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/f86a3fac5c17882cf7aa9f99c97943355d5b23a9\"><code>f86a3fa</code></a> 🦈 tests: cover Dialer.DialTCP</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/30478167068e08f6e39caf103074d8f455233a6a\"><code>3047816</code></a> 🐧 all: fix Dialer.DialTCP not calling control functions</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/b5e75696ae1a708c3043c210a930a47c452edc98\"><code>b5e7569</code></a> 🏗️ gh-actions: cleanup</li>\n<li>Additional commits viewable in <a href=\"https://github.com/database64128/tfo-go/compare/v2.3.3...v2.4.2\">compare view</a></li>\n</ul>\n</details>\n<br />\n\n\n[![Dependabot compatibility score](https://dependabot-badges.githubapp.com/badges/compatibility_score?dependency-name=github.com/database64128/tfo-go/v2&package-manager=go_modules&previous-version=2.3.3&new-version=2.4.2)](https://docs.github.com/en/github/managing-security-vulnerabilities/about-dependabot-security-updates#about-compatibility-scores)\n\nDependabot will resolve any conflicts with this PR as long as you don't alter it yourself. You can also trigger a rebase manually by commenting `@dependabot rebase`.\n\n[//]: # (dependabot-automerge-start)\n[//]: # (dependabot-automerge-end)\n\n---\n\n<details>\n<summary>Dependabot commands and options</summary>\n<br />\n\nYou can trigger Dependabot actions by commenting on this PR:\n- `@dependabot rebase` will rebase this PR\n- `@dependabot recreate` will recreate this PR, overwriting any edits that have been made to it\n- `@dependabot show <dependency name> ignore conditions` will show all of the ignore conditions of the specified dependency\n- `@dependabot ignore this major version` will close this PR and stop Dependabot creating any more for this major version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this minor version` will close this PR and stop Dependabot creating any more for this minor version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this dependency` will close this PR and stop Dependabot creating any more for this dependency (unless you reopen the PR or upgrade to it yourself)\n\n\n</details>"
-    },
-    {
-     "number": 1752,
-     "title": "chore(deps): bump golang.org/x/sync from 0.22.0 to 0.25.0",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-16T06:52:09Z",
-     "updated_at": "2026-12-16T06:52:11Z",
-     "user": "dependabot[bot]",
-     "url": "https://github.com/HyNetworks/hysteria/pull/1752",
-     "body": "Bumps [golang.org/x/sync](https://github.com/golang/sync) from 0.22.0 to 0.25.0.\n<details>\n<summary>Commits</summary>\n<ul>\n<li><a href=\"https://github.com/golang/sync/commit/1f920df1e8fcf601d1aaf0f2ea500e1d2ccce105\"><code>1f920df</code></a> syncmap: rename DeepCopyMap to CopyMap</li>\n<li><a href=\"https://github.com/golang/sync/commit/36f2d70ecde9857dc4e363242a1369c7645d6770\"><code>36f2d70</code></a> errgroup: modernize the usage of closures in goroutines</li>\n<li><a href=\"https://github.com/golang/sync/commit/f75267d8412fc1dfd12b343644a7ea46e4d9c85d\"><code>f75267d</code></a> semaphore: panic on negative capacity</li>\n<li><a href=\"https://github.com/golang/sync/commit/3ffd83cb522e5ef49bd2fa50f0c0d63dc152ad1f\"><code>3ffd83c</code></a> all: upgrade go directive to at least 1.26.0 [generated]</li>\n<li>See full diff in <a href=\"https://github.com/golang/sync/compare/v0.22.0...v0.25.0\">compare view</a></li>\n</ul>\n</details>\n<br />\n\n\n[![Dependabot compatibility score](https://dependabot-badges.githubapp.com/badges/compatibility_score?dependency-name=golang.org/x/sync&package-manager=go_modules&previous-version=0.22.0&new-version=0.25.0)](https://docs.github.com/en/github/managing-security-vulnerabilities/about-dependabot-security-updates#about-compatibility-scores)\n\nDependabot will resolve any conflicts with this PR as long as you don't alter it yourself. You can also trigger a rebase manually by commenting `@dependabot rebase`.\n\n[//]: # (dependabot-automerge-start)\n[//]: # (dependabot-automerge-end)\n\n---\n\n<details>\n<summary>Dependabot commands and options</summary>\n<br />\n\nYou can trigger Dependabot actions by commenting on this PR:\n- `@dependabot rebase` will rebase this PR\n- `@dependabot recreate` will recreate this PR, overwriting any edits that have been made to it\n- `@dependabot show <dependency name> ignore conditions` will show all of the ignore conditions of the specified dependency\n- `@dependabot ignore this major version` will close this PR and stop Dependabot creating any more for this major version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this minor version` will close this PR and stop Dependabot creating any more for this minor version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this dependency` will close this PR and stop Dependabot creating any more for this dependency (unless you reopen the PR or upgrade to it yourself)\n\n\n</details>"
-    },
-    {
-     "number": 1697,
-     "title": "fix(client): close rejected authentication response body",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-10-11T00:05:27Z",
-     "updated_at": "2026-12-16T06:48:44Z",
-     "user": "Libsod",
-     "url": "https://github.com/HyNetworks/hysteria/pull/1697",
-     "body": "When authentication is rejected, `connect()` closes the QUIC connection, transport and socket but leaves the response body open. The HTTP/3 round-trip goroutine keeps waiting for the request to finish.\n\nClose the response body before transport cleanup. The returned `AuthError` and the successful-auth and network-error paths are unchanged. The regression test uses the existing loopback server to reject 10 authentications: before the fix, 10 HTTP/3 goroutines remain; afterward, `goleak` finds none.\n\nTests on Go 1.27.1, darwin/arm64:\n\n- `go test -race -count=5 ./core/internal/integration_tests -run '^TestRejectedAuthReleasesResponse$'` passes.\n- Core tests, SOCKS5 functional tests, `go vet ./core/client ./core/internal/integration_tests` and `go build ./core/... ./app/...` pass.\n- Core race tests pass with `TestClientServerTrafficLoggerTCP` excluded. That test and `app/internal/socks5.TestServer` also report data races on unchanged master."
     }
    ],
-   "comments": [
-    {
-     "id": 7762018425,
-     "issue": 1688,
-     "issue_title": "chore(deps): bump github.com/database64128/tfo-go/v2 from 2.3.3 to 2.4.1",
-     "created_at": "2026-12-16T06:52:49Z",
-     "user": "dependabot[bot]",
-     "url": "https://github.com/HyNetworks/hysteria/pull/1688#issuecomment-7762018425",
-     "body": "Superseded by #1753."
-    }
-   ]
+   "comments": []
   }
  }
 }

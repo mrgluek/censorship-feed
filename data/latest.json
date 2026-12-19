@@ -1,6 +1,6 @@
 {
- "generated_at": "2026-12-19T17:03:22Z",
- "since": "2026-12-17T17:03:22Z",
+ "generated_at": "2026-12-19T21:17:18Z",
+ "since": "2026-12-17T21:17:18Z",
  "repos": {
   "net4people/bbs": {
    "issues": [
@@ -10,7 +10,7 @@
      "is_pr": false,
      "state": "open",
      "created_at": "2026-11-23T14:44:23Z",
-     "updated_at": "2026-12-19T14:23:34Z",
+     "updated_at": "2026-12-19T17:21:37Z",
      "user": "UjuiUjuMandan",
      "url": "https://github.com/net4people/bbs/issues/689",
      "body": "## Prior QUIC block\n\nPlease see [Exposing and Circumventing SNI-based QUIC Censorship of the Great Firewall of China](https://gfw.report/publications/usenixsecurity25/en/) #505 published July 2025. Summary:\n\n1. The GFW decrypt SNI in QUIC `CRYPTO` payload with easily obtained key.\n2. The GFW drops packets against 3-tuple for 180 seconds after seeing targeted SNI.\n3. The block can be bypassed by splitting the SNI across multiple QUIC `CRYPTO`.\n4. The blocklist differs with TLS SNI list.\n\n## New packet injection behavior\n\nSince the [direction connection to x.com tweet](https://x.com/k1uchanQ/status/2120471549828575281) got popular, the GFW technician soon patched the split SNI bypass bug and added new block strategy.\n\nBlock date source: https://x.com/rokedap50929384/status/2122477887492108319\n\n```\ncurl --http3-only -v https://x.com \\\n--connect-to ::172.66.0.227 \\\n--curves X25519MLKEM768\n```\n```\n*   Trying 172.66.0.227:443...\n* SSL Trust Anchors:\n*   CAfile: \n*   CApath: \n* QUIC connect to 172.66.0.227 port 443 failed: Weird server reply\n* connect attempts inconclusive, retrying in 93ms\n*   Trying 172.66.0.227:443...\n* QUIC connect to 172.66.0.227 port 443 failed: Weird server reply\n* connect attempts inconclusive, retrying in 114ms\n*   Trying 172.66.0.227:443...\n* QUIC connect to 172.66.0.227 port 443 failed: Weird server reply\n* connect attempts inconclusive, retrying in 161ms\n*   Trying 172.66.0.227:443...\n* QUIC connect to 172.66.0.227 port 443 failed: Weird server reply\n* connect attempts inconclusive, retrying in 101ms\n*   Trying 172.66.0.227:443...\n* QUIC connect to 172.66.0.227 port 443 failed: Weird server reply\n* connect attempts inconclusive, retrying in 101ms\n...\n```\n\nBased on packet capture I found the GFW would inject 2 fake QUIC packets, 1 `CONNECTION_CLOSE` frame followed by 1 `Version Negotiation`.\n\n## Circumvention \n\n1. Ignore the forged UDP packets, they arrive abnormally soon, usually below 30ms, while real response from Cloudflare arrive in above 100ms.\n2. Bogus CRYPTO or ACK frame injection from [CircumVolve: Automated Discovery of Censorship Evasion Strategies Using Large Language Models](https://gfw.report/publications/ccs26/en/#bogus-crypto-frame-frame-prefixing).\n3. Send garbage packets before the first Initial, [`HINT_ZERO` in phantomsocks](https://github.com/macronut/phantomsocks/blob/0c47adb0495f697aa4030c93396ed71fed87b0e5/phantomtcp/quic.go#L1631). With this even SNI split is not needed.\n\n## Pcap files\n\n* 36 pairs of forged packets against x.com: [gfw-x.com-quic-injection.pcap.zip](https://github.com/user-attachments/files/35282736/gfw-x.com-quic-injection.pcap.zip)\n* Control capture, `cloudflare.com` SNI to the same IP address: [gfw-x.com-quic-sni-control-benign-sni-same-ip.pcap.zip](https://github.com/user-attachments/files/35282734/gfw-x.com-quic-sni-control-benign-sni-same-ip.pcap.zip)\n* Bypass the block with garbage packets: [gfw-x.com-quic-hint-zero-bypass.pcap.zip](https://github.com/user-attachments/files/35282735/gfw-x.com-quic-hint-zero-bypass.pcap.zip)"
@@ -24,7 +24,7 @@
      "created_at": "2026-12-19T14:23:34Z",
      "user": "a0iwguf09u",
      "url": "https://github.com/net4people/bbs/issues/689#issuecomment-7868729439",
-     "body": "似乎会针对x.com加Cloudflare IP的组合，将x.com绑定到Fastly（比如151.101.88.159）可以使用QUIC，只有小概率会被阻断"
+     "body": "似乎会针对x.com加Cloudflare IP的组合，将x.com绑定到Fastly（比如151.101.88.159）可以使用QUIC，但小概率会被阻断"
     }
    ]
   },
@@ -110,6 +110,17 @@
   "XTLS/Xray-core": {
    "issues": [
     {
+     "number": 7674,
+     "title": "XHTTP client, XDRIVE: Make h2 look like Chromium",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-16T18:59:48Z",
+     "updated_at": "2026-12-19T17:19:11Z",
+     "user": "4RH1T3CT0R7",
+     "url": "https://github.com/XTLS/Xray-core/pull/7674",
+     "body": "XHTTP sends the TLS hello of chrome and then speaks h2 like go. now it has chromium's SETTINGS, windows, priority and order of headers, checked against chrome 159, with any fingerprint until there's a firefox one. what h2Params sets still wins. it also gives the windows back like chromium, at half of them and not on every read, and that part is visible from outside: for a 30 MB download the client sends 27 records instead of 3775, chrome sends 20\n\nchromium's connection window is only 15 MiB, so a few downloads that nobody reads could block the rest. the connection window is given back when data arrives and not when it's read, there's a test for it. then what one connection holds is limited by the stream windows, 6 MiB each, times the streams the server allows, with a go server that's 1.5 GB at most, before it was 1 GiB. with 150 ms RTT one stream goes from 27 to 21 MB/s, eight from about 50 to 80-120. accept-encoding stays gzip, chrome also has br and zstd, but go can't unpack those\n\nXDRIVE speaks it too now, a host that picks http/1.1 in ALPN, s3 for example, goes back to net/http. with google drive it works the same as before, 3 rounds each, latency and speed differ only by noise. this sits on top of #7613, the last four commits are new\n"
+    },
+    {
      "number": 6103,
      "title": "TLS : tls spoofing",
      "is_pr": true,
@@ -163,17 +174,6 @@
      "user": "JkLondon",
      "url": "https://github.com/XTLS/Xray-core/pull/7613",
      "body": "Go's HTTP/2 transport can allocate up to 512 KiB per active XHTTP upload stream, depending on the peer's advertised maximum frame size. \r\n\r\nWith 32 concurrent streams, that's up to 16 MiB just for scratch\r\nbuffers, which is quite significant on memory-constrained platforms\r\nsuch as iOS Network Extensions.\r\n\r\nSo, this PR:\r\n- Extracts a standalone HTTP/2 client from golang.org/x/net v0.63.0\r\n  into common/http2.\r\n- Limits the request body scratch buffer to 8 KiB, matching Xray's\r\n  relay buffer size.\r\n- Switches the XHTTP client to the new implementation.\r\n- Adds client-side support for the existing h2Params configuration.\r\n\r\nThat means that now no server-side changes are required to benefit from the memory\r\nreduction. Existing HTTP/2 settings are preserved by default.\r\ncloses #7595\r\n"
-    },
-    {
-     "number": 7674,
-     "title": "XHTTP client, XDRIVE: Make h2 look like Chromium",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-16T18:59:48Z",
-     "updated_at": "2026-12-18T18:42:45Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/pull/7674",
-     "body": "XHTTP sends the TLS hello of chrome and then speaks h2 like go. now it has chromium's SETTINGS, windows, priority and order of headers, checked against chrome 159, with any fingerprint until there's a firefox one. what h2Params sets still wins. it also gives the windows back like chromium, at half of them and not on every read, and that part is visible from outside: for a 30 MB download the client sends 27 records instead of 3775, chrome sends 20\n\nchromium's connection window is only 15 MiB, so a few downloads that nobody reads could block the rest. the connection window is given back when data arrives and not when it's read, there's a test for it. then what one connection holds is limited by the stream windows, 6 MiB each, times the streams the server allows, with a go server that's 1.5 GB at most, before it was 1 GiB. with 150 ms RTT one stream goes from 27 to 21 MB/s, eight from about 50 to 80-120. accept-encoding stays gzip, chrome also has br and zstd, but go can't unpack those\n\nXDRIVE speaks it too now, a host that picks http/1.1 in ALPN, s3 for example, goes back to net/http. with google drive it works the same as before, 3 rounds each, latency and speed differ only by noise. this sits on top of #7613, the last four commits are new\n"
     },
     {
      "number": 7680,
@@ -251,20 +251,18 @@
      "user": "Fangliding",
      "url": "https://github.com/XTLS/Xray-core/pull/7657",
      "body": "流式构建优化占用\r\n构建完后扔进mmap 满足了rprx之前的理想"
-    },
-    {
-     "number": 7159,
-     "title": "XHTTP: packet-down in stream-down with downlink keep-alive",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-10-15T04:03:56Z",
-     "updated_at": "2026-12-17T20:41:29Z",
-     "user": "izislesar",
-     "url": "https://github.com/XTLS/Xray-core/pull/7159",
-     "body": "# XHTTP: packet-down in stream-down with downlink keep-alive\n\nFollows RPRX's packet-down design in https://github.com/XTLS/Xray-core/pull/6755#issuecomment-5720463978, which was written while closing the earlier downlink-resume attempt (#6755). That attempt was rejected because \"restore connection\" is too complex, with latency, ACK and so on. This one does not attempt connection restoration at all. No reconnection, no state machine, nothing to tune: each stream-down GET stays a single request; if the GET dies, the connection dies the ordinary way.\n\n## Problem (from #4846)\n\nCDNs kill a stream-down GET on body inactivity. This matters during uploads: with packet-up the uplink posts keep flowing, but the downlink proxy payload only arrives while the origin sends, so during a pure upload the GET idles and gets cut. Same story for any target that goes quiet for a while after responding.\n\n## What this PR adds\n\nWhen enabled on both ends, the stream-down response body is cut into packet-down frames with the five elements from the design comment:\n\n- omittable session id excerpt: first 8 bytes of the session id, present on data and keep-alive frames (absent in stream-one where the session id is empty)\n- omittable packet seq: uint64, counting data/keep-alive frames per stream-down GET\n- mandatory type: data or padding\n- mandatory length: uint16\n- payload\n\nUse today is the first one from the design comment: downlink keep-alive. While the downlink has been idle for a whole period, the server writes a padding frame (base62, in the spirit of tokenish x-padding) instead of staying silent. Everything the dispatcher sends rides in data frames, which is what lets the client tell padding apart from payload safely; the seq keeps the format ready for the future uses listed in the design comment (retransmission, multi-path-down) without another wire change.\n\nh1, h2 and h3 are covered, since the framers sit on the body, not on a specific transport. stream-one gets the same treatment on its single response body. Browser dialer is out of scope for now: it has no place to read the response header that confirms the framing.\n\n## Negotiation\n\nStrictly opt-in and per request, so old servers are unaffected and nothing breaks behind middleboxes:\n\n1. client config has packetDown: XHTTP stream requests not used as pure uplink (stream-down GET, stream-one request) carry X-Packet-Down: 1\n2. server has packetDown configured and sees the marker: it answers with X-Packet-Down: 1 on the response, and frames; without the confirmed header the client never parses frames\n3. any other combination: byte-identical wire format as today\n\n## Config\n\n```jsonc\n\"xhttpSettings\": {\n  \"path\": \"/sh\",\n  \"packetDown\": {              // absent = disabled, as today\n    \"keepAlive\": true,\n    \"keepAlivePeriod\": \"10-30\",  // seconds; padded when inactive this long. defaults to 10-30\n    \"keepAliveLength\": \"24-64\"   // padding size. defaults to 24-64\n  }\n}\n```\n\nServer side is the same block in the inbound; the server only honors the feature when the client asks.\n\n## Not in this PR (deliberately)\n\n- obfs of the frames (later, per the design comment)\n- retransmission, multi-path-down, same-packet racing, ACK: the format carries seq and the session excerpt, but none of the machinery, exactly like packet-up carries seq today without using it\n- nothing about #4846's larger downlink freeze problem (the 15-20 KB per TCP connection cut): this only discards the CDN idle timer, it does not split data across connections\n\n## Tests\n\n- packet_down_test.go: frame round trip (with/without excerpt, with/without seq), byte-stream shaped like a socket, splitting payloads larger than one frame, padding skipped, malformed frame rejected, keep-alive written when idle, keep-alive suppressed while active, config normalization\n- splithttp_test.go: full listen/dial round trip with packet-down on both end (100 KiB), and the fallback case with the client setting present but the server without one\n- infra/conf: JSON un"
     }
    ],
    "comments": [
+    {
+     "id": 7871349441,
+     "issue": 7674,
+     "issue_title": "XHTTP client, XDRIVE: Make h2 look like Chromium",
+     "created_at": "2026-12-19T17:19:11Z",
+     "user": "RPRX",
+     "url": "https://github.com/XTLS/Xray-core/pull/7674#issuecomment-7871349441",
+     "body": "@4RH1T3CT0R7 ~~有望在今天内完成吗~~"
+    },
     {
      "id": 7869787414,
      "issue": 6103,
@@ -435,33 +433,6 @@
      "user": "RPRX",
      "url": "https://github.com/XTLS/Xray-core/pull/7657#issuecomment-7824482364",
      "body": "翻 mmap 的历史讨论翻到了 https://github.com/XTLS/Xray-core/pull/5480#issuecomment-3745795675 ，`golang.org/x/exp` 的 mmap 还支持 Darwin 你试试 @Fangliding "
-    },
-    {
-     "id": 7820309438,
-     "issue": 7159,
-     "issue_title": "XHTTP: packet-down in stream-down with downlink keep-alive",
-     "created_at": "2026-12-17T20:41:28Z",
-     "user": "nbom-25j",
-     "url": "https://github.com/XTLS/Xray-core/pull/7159#issuecomment-7820309438",
-     "body": "note that CDNs kill a stream-down GET not only on inactivity but also unconditionally (periodically), so keep-alive alone isn't enough"
-    },
-    {
-     "id": 7819014515,
-     "issue": 7674,
-     "issue_title": "XHTTP client, XDRIVE: Make h2 look like Chromium",
-     "created_at": "2026-12-17T19:59:06Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7674#issuecomment-7819014515",
-     "body": "@4RH1T3CT0R7 这个 PR 不用 reabse 了，我想了下 XDRIVE 也应用它吧，模式和 XHTTP packet-up 挺像的 https://github.com/XTLS/Xray-core/issues/7659#issuecomment-7793142354"
-    },
-    {
-     "id": 7814532099,
-     "issue": 7543,
-     "issue_title": "Config, API: Remove Protobuf config layer and replace gRPC API with HTTP/JSON API",
-     "created_at": "2026-12-17T17:24:41Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7543#issuecomment-7814532099",
-     "body": "@ImMohammad20000 我们会给出迁移指南，主要是留着 pb 转换层~~感觉太屎了~~，另外现在的 API 绕过了 Xray JSON 配置检查\r\n\r\n@Jasper344612 https://t.me/projectXtls/1829 不过说实话像浏览器的路子也就 XTLS、XHTTP/XDRIVE/XDNS 这些 HTTP-based 几乎没别的了，“每人不同协议”仅适用于以前的黑名单过滤而不适用于以后的“检查流量符合浏览器”的白名单，也就调整下填充\r\n\r\n~~最近代理圈冒出很多第三方“自研”Rust core 也给我看麻了，AI 进化了现在谁都能“自研”了，不如大大方方说明就是完全 AI 跑的~~"
     }
    ]
   },
@@ -576,39 +547,6 @@
      "user": "PhoenixWhitebrow",
      "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3270",
      "body": "**Describe the bug**\nThe issue manifests when trying to pass a long list of bypass IPs/ranges to AmneziaAPN.service.  \nIt seems that the daemon's context buffer, which is only 1024 bits, being overflown trying to handle hundreds of replies from the kernel at the same millisecond when passing all the ip route rules at the same time.\n\nAlso, if the list of ranges contain the overlapping ranges, the daemon goes to deadlock after receiving the error from kernel. It's technically another issue, but it might be fixed alongside the main bug. \n\nLooks like deadlock happens in both cases due to this part of code in the [client/platforms/linux/daemon/linuxroutemonitor.cpp](https://github.com/amnezia-vpn/amnezia-client/blob/dev/client/platforms/linux/daemon/linuxroutemonitor.cpp#L170):\n```\n    if (rtm->rtm_type == RTN_THROW) {\n    QString gateway = NetworkUtilities::getGatewayAndIface().first;\n    if (gateway.isEmpty()) {\n        logger.warning() << \"No default gateway available, skipping exclusion route\";\n        return false; // <-- THIS!\n    }\n```\n\n**To Reproduce**\nSteps to reproduce the behavior:\n1. Go to AmneziaVPN GUI\n2. Click on 'Split tunneling disabled'\n3.  Click on 'Site-based split tunneling'\n4. Click on '⋮'\n5. Click on 'Import'\n6. Click on 'Replace site list'\n7. Select JSON file containing rules for at least 108 addresses\n8. Enable the 'Split tunneling' killswitch\n9. Click on '🏠'\n10. Click on 'Connect'\n11. In Terminal execute command: `sudo journalctl -u AmneziaVPN.service -n 350 --no-pager`\n\n**Expected behavior**\n1. In the logs after each line with \n'[DEBUG] AmneziaVPN LinuxRouteMonitor : Adding exclusion route for {ip_range}' \nthere is a line with \n'Gateway  {ip}  for interface  {interface}';\n2. All the split tunneling rules are applied and work properly;\n3. After flushing split-tunneling rules in GUI and adding a single domain to the rules, and then disconnecting and reconnecting to the tunnel all the split tunneling, the new split-tunneling rule is applied and work properly;\n\n**Actual behavior**\n1. In the logs after about 107 successfully applied rules, errors start to appear: \n'[DEBUG] AmneziaVPN LinuxRouteMonitor : Adding exclusion route for {ip_range}' \n`Error in received packet: Numerical argument out of domain`\n`[WARNING] AmneziaVPN LinuxRouteMonitor : No default gateway available, skipping exclusion route`;\n2. Split tunneling doesn't work;\n3. After flushing split-tunneling rules in GUI and adding a single domain to the rules, and then disconnecting and reconnecting to the tunnel all the split tunneling, the new split-tunneling rule doesn't work; \n_Note:_ To make split tunneling work again you need to kill the AmneziaVPN (GUI) process, stop the AmneziaVPN.service, restart NetworkManager, start AmneziaVPN.service and start the GUI again. \n\n**Log files**\n[daemon.log](https://github.com/user-attachments/files/33282791/daemon.log)\n\n**Desktop (please complete the following information):**\n - OS: Arch Linux, KDE Plasma 6.7.5, NetworkManager, systemctl-resolved, nft\n - Version 5.0.3.0\n\n**Server (please complete the following information):**\n - AmneziaVPN Premium servers (AmneziaWG protocol)\n\n**Additional context**\nThis is critical when trying to apply complex split tunneling rules including a long list of ranges, for example, containing a full or partial list of country-specific IPs. \n"
-    },
-    {
-     "number": 3597,
-     "title": "Infinity connection",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-16T05:19:28Z",
-     "updated_at": "2026-12-17T20:23:54Z",
-     "user": "oncceh",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3597",
-     "body": "\nПериодически при запуске приложение бесконечно подключается к серверу. Помогает только перезапуск ПК. Ни одна настройки, ни закрытие приложения и сервиса не помогает. Полная переустановка и очистка данных амнезии так же бесполезны\n\nТакое происходит начиная с 4.8.2.3 версии\nWindows 11\n\n[AmneziaVPN_log(2).txt](https://github.com/user-attachments/files/36416605/AmneziaVPN_log.2.txt)\n[AmneziaVPN_log(1.txt](https://github.com/user-attachments/files/36416606/AmneziaVPN_log.1.txt)"
-    },
-    {
-     "number": 3550,
-     "title": "Windows kill switch blocks local DNS resolvers on loopback: \"Block all DNS\" overrides \"Allow Loopback traffic\"",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-02T11:28:26Z",
-     "updated_at": "2026-12-17T17:33:57Z",
-     "user": "tnodir",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3550",
-     "body": "**Description**\n\nWith the kill switch enabled on Windows, DNS queries to a local resolver listening on the loopback (`127.0.0.1:53` / `[::1]:53`) are blocked, even though the kill switch explicitly allows loopback traffic. Any local DNS resolver/filter therefore stops working while the VPN is connected: DNS forwarders of firewalls (e.g. Fort Firewall's DNS filter, which points the system's Dnscache to `127.0.0.1` by an NRPT rule), dnscrypt-proxy, Acrylic DNS Proxy, etc. Names stop resolving, or the resolver silently falls back.\n\nBlocking loopback DNS doesn't prevent a leak: the queries don't leave the machine. A local resolver's own upstream queries are still filtered by \"Block all DNS\" / \"Allow DNS-Server\" like any other program's.\n\n**Steps to reproduce**\n1. Run a DNS server on `127.0.0.1:53` (any local resolver).\n2. Connect AmneziaVPN (WireGuard/AmneziaWG) with the kill switch enabled.\n3. `nslookup example.com 127.0.0.1` times out. The WFP audit (or `netsh wfp show netevents`) shows the drop by the \"Block all DNS\" filter of the sublayer `Amnezia-SplitTunnel-Sublayer`.\n\n**Expected:** loopback DNS traffic is allowed, as `allowLoopbackTraffic()` intends.\n\n**Cause**\n\nIn `client/platforms/windows/daemon/windowsfirewall.cpp`, `WindowsFirewall::enableInterface()` adds both filters with the same weight:\n\n```cpp\nFW_OK(blockTrafficOnPort(53, MED_WEIGHT, \"Block all DNS\"));\nFW_OK(allowLoopbackTraffic(MED_WEIGHT, \"Allow Loopback traffic on device %1\"));\n```\n\nWith equal `FWP_UINT8` weights the BFE assigns the effective weights itself. The block filter has three conditions (protocol UDP/TCP, remote port 53), the loopback permit only one (`FWPM_CONDITION_INTERFACE_INDEX`). In practice the block gets the higher effective weight and wins. Observed effective weights (`netsh wfp show filters`), `ALE_AUTH_CONNECT_V4`:\n- \"Allow DNS-Server\": `15277198946749906944`\n- \"Block all DNS\": `8071439542957113344`\n\n**Proposed fix**\n\nGive the loopback permit a weight above \"Block all DNS\", e.g.:\n\n```cpp\nFW_OK(allowLoopbackTraffic(MED_WEIGHT + 1, \"Allow Loopback traffic on device %1\"));\n```\n\nThe permit matches only the loopback interface, so it can't let any traffic out of the machine.\n\n**Environment:** Windows 11, AmneziaVPN `v2`, kill switch on."
-    },
-    {
-     "number": 3008,
-     "title": "Windows: VPN does not recover after sleep after 4.8.10.0",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-08-19T04:55:34Z",
-     "updated_at": "2026-12-17T17:33:55Z",
-     "user": "Dmitriy2692",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3008",
-     "body": "Describe the bug\n\nOn Windows, after the PC wakes up from sleep, the VPN connection stops passing traffic and requires a manual reconnect in AmneziaVPN.\n\nThe same PC, network and VPN server work correctly with AmneziaVPN 4.8.10.0.\n\nI tested the following versions:\n\n4.8.10.0 — works correctly after sleep\n4.8.21.0 — connection is lost after sleep, manual reconnect required\n5.0.0.5 — same issue, manual reconnect required\n\nSo this appears to be a regression introduced somewhere after 4.8.10.0.\n\nTo reproduce\n\n1. Connect to an AmneziaWG server.\n2. Put Windows PC to sleep.\n3. Wake the PC.\n4. VPN appears connected, but traffic does not work correctly.\n5. Manually reconnect the VPN.\n6. Internet/VPN connectivity is restored.\n\nExpected behavior\n\nVPN connection should automatically recover after Windows resumes from sleep, as it does in version 4.8.10.0.\n\nEnvironment\n\nOS: Windows 10 64-bit\nProtocol: AmneziaWG\nWorking version: 4.8.10.0\nAffected versions tested: 4.8.21.0, 5.0.0.5"
     }
    ],
    "comments": [
@@ -674,33 +612,6 @@
      "user": "kuraga",
      "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3605#issuecomment-7822228341",
      "body": "Вот такое в логах нашёл в аналогичной ситуации (был список подсетей):\n\n```\n<...>\n[<time>] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding exclusion route for 98.64.0.0/14\n[<time>] [WARNING] AmneziaVPN LinuxRouteMonitor : No default gateway available, skipping exclusion route\n[<time>] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding exclusion route for 99.80.0.0/15\n[<time>] [WARNING] AmneziaVPN LinuxRouteMonitor : No default gateway available, skipping exclusion route\n[<time>] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding exclusion route for 99.83.128.0/17\n[<time>] [WARNING] AmneziaVPN LinuxRouteMonitor : No default gateway available, skipping exclusion route\n[<time>] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding exclusion route for 99.84.0.0/16\n[<time>] [WARNING] AmneziaVPN LinuxRouteMonitor : No default gateway available, skipping exclusion route\n[<time>] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding exclusion route for 99.86.0.0/16\n[<time>] [WARNING] AmneziaVPN LinuxRouteMonitor : No default gateway available, skipping exclusion route\n[<time>] [DEBUG] AmneziaVPN WireguardUtilsLinux : Configuring peer AgoVq7pxyyLo2SktaWyk0NNalalP/qyaMU6NNQ4oMnU= via 162.35.232.105\n[<time>] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding exclusion route for 162.35.232.105/32\n[<time>] [WARNING] AmneziaVPN LinuxRouteMonitor : No default gateway available, skipping exclusion route\n[<time>] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding exclusion route for /999999\n[<time>] [WARNING] AmneziaVPN LinuxRouteMonitor : Invalid destination prefix\n[<time>] [DEBUG] AmneziaVPN DnsUtilsLinux : Adding DNS resolver 100.64.0.1 via amn0\n[<time>] [DEBUG] AmneziaVPN DnsUtilsLinux : Adding DNS resolver 8.8.4.4 via amn0\n[<time>] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding route to 0.0.0.0/1\n[<time>] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding route to 128.0.0.0/1\n[<time>] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding route to ::/1\n[<time>] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding route to 8000::/1\n[<time>] [DEBUG] AmneziaVPN Daemon : Connection status: 1\n[<time>] [ERROR] AmneziaVPN DnsUtilsLinux : Error received from the DBus service\n[<time>] [ERROR] AmneziaVPN DnsUtilsLinux : Error received from the DBus service\n[<time>] [ERROR] AmneziaVPN DnsUtilsLinux : Error retrieving the DNS  domains from the DBus service\n[<time>] [DEBUG] AmneziaVPN Daemon : Checking for handshake...\n```\n\nПотом, при попытке переподключиться, было\n\n<img width=\"539\" height=\"237\" alt=\"image\" src=\"https://github.com/user-attachments/assets/8fa69ae8-7e69-42f3-aa05-3d1c35bfd0b4\" />"
-    },
-    {
-     "id": 7819738251,
-     "issue": 3597,
-     "issue_title": "Infinity connection",
-     "created_at": "2026-12-17T20:23:38Z",
-     "user": "oncceh",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3597#issuecomment-7819738251",
-     "body": "> Мне даже перезапуск компа не помогает, да и на телефоне не подключается. А если подключается то нет интернета. Но мтп прокси смог поднять через настройки и тг работает на удивление, но только на пк\n\nУ меня только эта проблема. Все остальные устройства работают норм"
-    },
-    {
-     "id": 7814789655,
-     "issue": 3550,
-     "issue_title": "Windows kill switch blocks local DNS resolvers on loopback: \"Block all DNS\" overrides \"Allow Loopback traffic\"",
-     "created_at": "2026-12-17T17:33:57Z",
-     "user": "maxxam-hub",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3550#issuecomment-7814789655",
-     "body": "FWP_EMPTY bites you here. On ALE_AUTH_CONNECT_V4 and V6, a port-53 filter has more conditions, so it beats a wide loopback permit at the same weight. Set an explicit FWP_UINT8 and make the loopback permit heavier: 14 for 127.0.0.1 and [::1], port 53 included, 11 for the external DNS block. Local resolver on :53 stays up. Off-box port 53 stays blocked."
-    },
-    {
-     "id": 7814788847,
-     "issue": 3008,
-     "issue_title": "Windows: VPN does not recover after sleep after 4.8.10.0",
-     "created_at": "2026-12-17T17:33:55Z",
-     "user": "maxxam-hub",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3008#issuecomment-7814788847",
-     "body": "The pktmon log on Case 2 is the useful one. Handshake finishes on office Wi-Fi. Ethernet arrives 9-20 s later. The socket is still that UDP 5-tuple, same source port, now sourced from the wired address. Upstream conntrack or the Windows bind drops the return packets. On NotifyIpInterfaceChange or NotifyRouteChange2 I would rebind a new ephemeral UDP port and leave the session up. Case 3 does not look like the same bug. That SSID is probably filtering UDP or the port. TCP/443, or a capture on the server, is what shows whether those initiations land."
     }
    ]
   },

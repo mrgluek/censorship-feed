@@ -1,6 +1,6 @@
 {
- "generated_at": "2026-12-23T18:58:51Z",
- "since": "2026-12-21T18:58:51Z",
+ "generated_at": "2026-12-24T01:28:15Z",
+ "since": "2026-12-22T01:28:15Z",
  "repos": {
   "net4people/bbs": {
    "issues": [
@@ -93,6 +93,17 @@
   "PurpleI2P/i2pd": {
    "issues": [
     {
+     "number": 2722,
+     "title": "I2CP: avoid self-join deadlock on LeaseSet creation timeout",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-12-23T21:52:50Z",
+     "updated_at": "2026-12-23T21:55:30Z",
+     "user": "pobregat0",
+     "url": "https://github.com/PurpleI2P/i2pd/pull/2722",
+     "body": "With i2cp.singlethread=false the LeaseSet creation timeout timer of a RunnableI2CPDestination runs on the destination's own thread. On timeout its handler called I2CPSession::Stop, which reaches RunnableService::StopIOService and joins the destination's own thread, throwing std::system_error and aborting Terminate - the session, socket and thread are left hanging. Post the stop to the server's thread instead, so the destination thread is joined from another thread, as happens on a normal disconnect.\n\nReachable when a client receives RequestVariableLeaseSet and does not answer with CreateLeaseSet(2) within 10 seconds."
+    },
+    {
      "number": 2721,
      "title": "Reset stopped flag when log starts again",
      "is_pr": true,
@@ -178,6 +189,17 @@
   },
   "XTLS/Xray-core": {
    "issues": [
+    {
+     "number": 7543,
+     "title": "Config, API: Remove Protobuf config layer and replace gRPC API with HTTP/JSON API",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-01T12:11:37Z",
+     "updated_at": "2026-12-24T01:21:07Z",
+     "user": "Jasper344612",
+     "url": "https://github.com/XTLS/Xray-core/pull/7543",
+     "body": "https://github.com/XTLS/Xray-core/pull/7364#issuecomment-7190558980\n\n大工程，需要一步一步来啊\n我先解决 json->pb->structure 这个问题，并且一起把 grpc api 删除了（https://github.com/XTLS/Xray-core/pull/6481#issuecomment-4951541813 ）风扇也提过这个要改，我觉得一起删除了比较好吧，以后向外提供 REST API ~~客户端使用路上真正的拦路虎~~\n\n模型用的是 gemini Carbon 和 gpt 6.1sol (gpt主要是进行部分具体的工作和事后测试 ~~没人可以和gpt交流超过半小时~~）方向和内容都是我选的，应该算 human-led?\n\n---\n\n### 本轮改动范围\n\n1. **移除 gRPC 管理 API 与 PB 配置工具链**\n   - 删除 `app/commander`、`app/*/command`、`main/commands/all/api`、`main/commands/all/convert`、`infra/vprotogen`、`common/serial/typed_message*` 以及 `.pb` 配置文件加载支持，同步更新 CI 工作流。\n   - 顶层 `\"api\"` 字段保留解码占位并通过 `errors.PrintRemovedFeatureError` 给出明确的移除报错（避免旧配置静默启动却没有管理端口）；显式指定 `-format pb` / `-format protobuf` 直接报错退出（exit code `23`）。\n\n2. **去掉配置层的 Protobuf 往返（保留 `infra/conf` 解析层与现有内部命名）**\n   - 删除全部 72 处配置专用的 `.proto` 与 `.pb.go`，将原有的内部配置结构体、枚举和实际仍在被调用的辅助方法直接合入各包自身的 `.go` 文件（`core`、`common`、`app`、`proxy`、`transport/internet`），清理掉 `.pb.go` 遗留的大量无用 `GetXxx()`、枚举映射表等样板代码。\n   - 对外 JSON/YAML/TOML 配置写法完全不变：`infra/conf` 的 `Build()` 直接构造并返回进程内 Go 结构体指针，去掉 `serial.ToTypedMessage` -> `proto.Marshal` -> `GetInstance()` -> `proto.Unmarshal` 这一层折腾，运行时直接走 `common.CreateObject` 按类型构造实例。\n   - **保留 4 处真正的网络线协议 / 外部资产 Protobuf 不动**：`common/geodata/geodat.proto`、`proxy/vless/encoding/addons.proto`、`proxy/vless/reverse/config.proto`、`transport/internet/grpc/encoding/stream.proto`。\n\n3. **补齐去掉 `TypedMessage` 后原本隐含的校验与拷贝语义**\n   - **传输层安全配置类型校验**：新增 `internet.RegisterSecurityConfigCreator`，`StreamConfig.GetEffectiveSecuritySettings()` 按 `SecurityType` 严格核对 `tls` / `reality` 结构体类型，防止直接通过 Go 嵌入构造 `StreamConfig` 时盲取第一项或类型不匹配跳过加密包装。\n   - **运行期配置拷贝隔离**：原先 `GetInstance()` 反序列化客观上每次都会生成新副本；去掉后对启动期会原地修改默认值的配置（`CloneSocketConfig`、`ReceiverConfig`、`SenderConfig`、`tun.Config`、`vless.Multiplex`）做了拷贝隔离，确保传入同一份 `*core.Config` 多次 `core.New` 不会回写污染调用方配置。\n   - **`run -dump` 往返一致**：结构体字段补充驼峰 `json:\"...,omitempty\"` tag，`common/reflect.MarshalToJson` 原样保留声明的 JSON tag，确保 `grpcSettings` 等下划线字段在 `run -dump` 导出再加载后不丢配置。\n\n### 验证情况\n\n- `go run ./infra/vformat/main.go -mode check -pwd ./` 格式检查通过，`go build ./main` 编译通过。\n- `main`、`core`、`common/...`、`infra/conf/...`、`transport/internet`、`app/proxyman/...`、`app/observatory/...` 单元测试通过（已补充安全配置类型选择、`core.Config` 非原地污染、`run -dump` gRPC 往返、顶层 `\"api\"` 报错、拒绝 `-format pb` 的回归测试）。\n- `testing/scenarios` 下 VLESS / VMess / Socks / Shadowsocks / Reverse 等场景测试通过。"
+    },
     {
      "number": 7508,
      "title": "[Bug]: VLESS inbound applies handshake timeout after the decryption handshake",
@@ -496,17 +518,6 @@
      "user": "OneMiny",
      "url": "https://github.com/XTLS/Xray-core/issues/7732",
      "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nThe stream wrapper discards bytes when its current reader returns both a positive count and `io.EOF`. It clears the reader and immediately reads the next message into the same buffer. This can overwrite valid data or leave the caller waiting for the next message.\n\n**Observed behavior**\n\nThe loopback test receives 6,668 of the expected 6,678 bytes. The missing ten bytes are the prefix supplied to `NewConnection` through its extra reader. The peer sends a compressed message, an empty message, a final binary message and a normal close.\n\n**Expected behavior**\n\nReturn the positive count with a nil error, clear the exhausted reader and advance to the next message on the next call. A zero-byte message boundary may be skipped immediately. The resulting byte stream should match the entire 6,678-byte input in order.\n\n[Go io.Reader](https://pkg.go.dev/io#Reader) explicitly permits bytes and EOF in the same call. The test uses [iotest.DataErrReader](https://pkg.go.dev/testing/iotest#DataErrReader) to force that behavior. The ordinary early-data path uses `bytes.NewReader`, which returns EOF separately for this prefix. This test establishes an adapter contract bug. It does not show that enabling compression alone triggers the loss.\n\n**Environment**\n\n- Reproduced on [v26.11.9](https://github.com/XTLS/Xray-core/releases/tag/v26.11.9) and [main at 9729c7bba631](https://github.com/XTLS/Xray-core/commit/9729c7bba631fe55fb2a0ffe9db135d14de64f98).\n- Go 1.27.5, Linux amd64, race detector enabled.\n- Affected code in [connection.go](https://github.com/XTLS/Xray-core/blob/9729c7bba631fe55fb2a0ffe9db135d14de64f98/transport/internet/websocket/connection.go#L49-L82).\n\n\n### Reproduction Method\n\n1. Start with a clean Xray-core checkout at either revision above.\n2. Save the Go block below as `transport/internet/websocket/issue_reader_test.go` in that checkout.\n3. From the repository root, run the following command.\n\n```bash\ngo test -mod=readonly -trimpath -count=1 -race -v -run '^TestIssue' ./transport/internet/websocket\n```\n\nThe test negotiates compression with a local Gorilla peer and injects the prefix through the extra reader. It checks the complete byte sequence through a normal WebSocket close. No external endpoint is needed.\n\n<details>\n<summary>Complete Go reproducer</summary>\n\n```go\npackage websocket\n\nimport (\n\t\"bytes\"\n\t\"io\"\n\t\"net/http\"\n\t\"net/http/httptest\"\n\t\"strings\"\n\t\"testing\"\n\t\"testing/iotest\"\n\t\"time\"\n\n\t\"github.com/gorilla/websocket\"\n)\n\nfunc TestIssueMessageEOF(t *testing.T) {\n\tfirst := bytes.Repeat([]byte(\"compressible first message\"), 256)\n\tlast := []byte(\"last message\")\n\tserver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {\n\t\tu := websocket.Upgrader{EnableCompression: true}\n\t\tc, err := u.Upgrade(w, r, nil)\n\t\tif err != nil {\n\t\t\tt.Error(err)\n\t\t\treturn\n\t\t}\n\t\tdefer c.Close()\n\t\tfor _, p := range [][]byte{first, {}, last} {\n\t\t\tif err := c.WriteMessage(websocket.BinaryMessage, p); err != nil {\n\t\t\t\tt.Error(err)\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t\tif err := c.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, \"\"), time.Now().Add(time.Second)); err != nil {\n\t\t\tt.Error(err)\n\t\t}\n\t}))\n\tdefer server.Close()\n\td := websocket.Dialer{EnableCompression: true, HandshakeTimeout: 3 * time.Second}\n\tws, resp, err := d.Dial(\"ws\"+strings.TrimPrefix(server.URL, \"http\"), nil)\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tdefer ws.Close()"
-    },
-    {
-     "number": 7543,
-     "title": "Config, API: Remove Protobuf config layer and replace gRPC API with HTTP/JSON API",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-01T12:11:37Z",
-     "updated_at": "2026-12-22T13:16:13Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7543",
-     "body": "https://github.com/XTLS/Xray-core/pull/7364#issuecomment-7190558980\n\n大工程，需要一步一步来啊\n我先解决 json->pb->structure 这个问题，并且一起把 grpc api 删除了（https://github.com/XTLS/Xray-core/pull/6481#issuecomment-4951541813 ）风扇也提过这个要改，我觉得一起删除了比较好吧，以后向外提供 REST API ~~客户端使用路上真正的拦路虎~~\n\n模型用的是 gemini Carbon 和 gpt 6.1sol (gpt主要是进行部分具体的工作和事后测试 ~~没人可以和gpt交流超过半小时~~）方向和内容都是我选的，应该算 human-led?\n\n---\n\n### 本轮改动范围\n\n1. **移除 gRPC 管理 API 与 PB 配置工具链**\n   - 删除 `app/commander`、`app/*/command`、`main/commands/all/api`、`main/commands/all/convert`、`infra/vprotogen`、`common/serial/typed_message*` 以及 `.pb` 配置文件加载支持，同步更新 CI 工作流。\n   - 顶层 `\"api\"` 字段保留解码占位并通过 `errors.PrintRemovedFeatureError` 给出明确的移除报错（避免旧配置静默启动却没有管理端口）；显式指定 `-format pb` / `-format protobuf` 直接报错退出（exit code `23`）。\n\n2. **去掉配置层的 Protobuf 往返（保留 `infra/conf` 解析层与现有内部命名）**\n   - 删除全部 72 处配置专用的 `.proto` 与 `.pb.go`，将原有的内部配置结构体、枚举和实际仍在被调用的辅助方法直接合入各包自身的 `.go` 文件（`core`、`common`、`app`、`proxy`、`transport/internet`），清理掉 `.pb.go` 遗留的大量无用 `GetXxx()`、枚举映射表等样板代码。\n   - 对外 JSON/YAML/TOML 配置写法完全不变：`infra/conf` 的 `Build()` 直接构造并返回进程内 Go 结构体指针，去掉 `serial.ToTypedMessage` -> `proto.Marshal` -> `GetInstance()` -> `proto.Unmarshal` 这一层折腾，运行时直接走 `common.CreateObject` 按类型构造实例。\n   - **保留 4 处真正的网络线协议 / 外部资产 Protobuf 不动**：`common/geodata/geodat.proto`、`proxy/vless/encoding/addons.proto`、`proxy/vless/reverse/config.proto`、`transport/internet/grpc/encoding/stream.proto`。\n\n3. **补齐去掉 `TypedMessage` 后原本隐含的校验与拷贝语义**\n   - **传输层安全配置类型校验**：新增 `internet.RegisterSecurityConfigCreator`，`StreamConfig.GetEffectiveSecuritySettings()` 按 `SecurityType` 严格核对 `tls` / `reality` 结构体类型，防止直接通过 Go 嵌入构造 `StreamConfig` 时盲取第一项或类型不匹配跳过加密包装。\n   - **运行期配置拷贝隔离**：原先 `GetInstance()` 反序列化客观上每次都会生成新副本；去掉后对启动期会原地修改默认值的配置（`CloneSocketConfig`、`ReceiverConfig`、`SenderConfig`、`tun.Config`、`vless.Multiplex`）做了拷贝隔离，确保传入同一份 `*core.Config` 多次 `core.New` 不会回写污染调用方配置。\n   - **`run -dump` 往返一致**：结构体字段补充驼峰 `json:\"...,omitempty\"` tag，`common/reflect.MarshalToJson` 原样保留声明的 JSON tag，确保 `grpcSettings` 等下划线字段在 `run -dump` 导出再加载后不丢配置。\n\n### 验证情况\n\n- `go run ./infra/vformat/main.go -mode check -pwd ./` 格式检查通过，`go build ./main` 编译通过。\n- `main`、`core`、`common/...`、`infra/conf/...`、`transport/internet`、`app/proxyman/...`、`app/observatory/...` 单元测试通过（已补充安全配置类型选择、`core.Config` 非原地污染、`run -dump` gRPC 往返、顶层 `\"api\"` 报错、拒绝 `-format pb` 的回归测试）。\n- `testing/scenarios` 下 VLESS / VMess / Socks / Shadowsocks / Reverse 等场景测试通过。"
     },
     {
      "number": 7731,
@@ -1068,108 +1079,18 @@
      "user": "iosmanthus",
      "url": "https://github.com/XTLS/Xray-core/issues/613",
      "body": ""
-    },
-    {
-     "number": 5098,
-     "title": "[FR] add dnsTags to DNS Outbound",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2025-09-06T20:30:33Z",
-     "updated_at": "2026-12-21T23:01:12Z",
-     "user": "gfw-killer",
-     "url": "https://github.com/XTLS/Xray-core/issues/5098",
-     "body": "Hello\nPlease add dnsTags option to DNS Outbound to select specific Built-in DNS Servers for different Outbounds\nor dnsTags and DNS blockTypes to the Freedom sockOpt-domainStrategy\nvlessRoute without this feature is incomplete\n@RPRX @patterniha "
-    },
-    {
-     "number": 7704,
-     "title": "proxy/masque: retry transient dial/handshake failures in Client.establish() before aborting client sockets",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-12-21T08:20:50Z",
-     "updated_at": "2026-12-21T21:25:59Z",
-     "user": "anonymously-hidden",
-     "url": "https://github.com/XTLS/Xray-core/issues/7704",
-     "body": "### Summary\n\nUnlike other Xray outbounds (`vless`, `vmess`, `trojan`, `shadowsocks`, `freedom`, `socks`, `http`), which wrap `dialer.Dial` in `retry.ExponentialBackoff(...)`, `proxy/masque/client.go` (`Client.establish`, line 256) makes only a single `dialer.Dial` attempt with no retry.\n\nWhen a MASQUE tunnel establishment hits a transient handshake/verification rejection, `Client.establish()` fails immediately, the inbound (`socks` / `http` / `tun`) abruptly closes the client's socket (causing applications to fail with `socket disconnected unexpectedly` / `UNEXPECTED_EOF_WHILE_READING`), and `Client.getTunnel()` caches `c.lastErr` for `retryInterval = 1s` (`proxy/masque/client.go:203-206`), immediately failing all other concurrent client sockets arriving during that 1-second window.\n\n### Why This Matters (Standard Port `443` vs Non-Standard Ports)\n\nFor MASQUE over HTTP/2 (`alpn: [\"h2\"]`) to Cloudflare WARP endpoints:\n- Using **standard port `443`** with a normal SNI is strongly preferred to preserve clean HTTPS/H2 traffic characteristics and avoid standing out to DPI via **non-standard ports** (such as `4443` or `8095`).\n- However, on shared port `443`, Cloudflare's edge intermittently routes a connection to a regular HTTPS frontend instead of the WARP MASQUE listener, causing `transport/internet/masque/warp.go:72` to reject the handshake with:\n  ```\n  proxy/masque: failed to establish CONNECT-IP tunnel > transport/internet/masque: the WARP endpoint's key doesn't match \"publicKey\"\n  ```\n- Because `Client.establish()` does not retry before returning an error, every cold start, upstream reset recovery, or `hMaxReusableSecs` rotation on port `443` intermittently kills application sockets mid-handshake, forcing users onto non-standard ports just to avoid random disconnects.\n\n### Expected Behavior\n\n1. **Retry transient dial/handshake failures inside `Client.establish()`** (`proxy/masque/client.go:252-272`) — e.g., up to 3–5 attempts with short backoff (consistent with `vless`/`freedom`/`trojan`), while respecting the existing `establishTimeout` (`10s`) deadline and `c.ctx` cancellation so it does not hang or ignore shutdown.\n2. **Only record `c.lastErr` / `c.lastErrAt` for the `retryInterval` (`1s`) cooldown after retries are exhausted**, preserving anti-storm protection when the endpoint is genuinely unreachable while absorbing transient rejections (such as intermittent `publicKey` mismatches on port `443`) transparently without terminating client sockets.\n\n### Code References\n\n- `proxy/masque/client.go:203-231` (`getTunnel` / `newXmuxConn` `lastErr` cooldown)\n- `proxy/masque/client.go:252-272` (`establish` single `dialer.Dial` attempt)\n- `transport/internet/masque/warp.go:72` (`the WARP endpoint's key doesn't match \"publicKey\"`)\n- Other outbounds with built-in dial retries: `proxy/vless/outbound/outbound.go:235`, `proxy/freedom/freedom.go:360`, `proxy/trojan/client.go:60`, `proxy/vmess/outbound/outbound.go:104`\n"
-    },
-    {
-     "number": 7705,
-     "title": "MASQUE outbound: Retry transient dial errors in Client.establish()",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-21T09:03:08Z",
-     "updated_at": "2026-12-21T21:25:58Z",
-     "user": "anonymously-hidden",
-     "url": "https://github.com/XTLS/Xray-core/pull/7705",
-     "body": "Fixes #7704\n\n### Summary\n\nWrap `c.parent.Transport.Dial(ctx, c.server.Destination)` inside `proxy/masque.Client.establish()` with `retry.ExponentialBackoff(5, 100)`, matching the dial retry behavior used across other Xray outbounds (`freedom`, `trojan`, `shadowsocks`, `socks`, `http`, `vless`, `vmess`).\n\n### Motivation\n\n- Unlike other outbounds, `proxy/masque` previously performed only a single dial attempt in `Client.establish()`.\n- When using MASQUE over HTTP/2 on standard port `443` (to preserve standard HTTPS/H2 traffic characteristics and avoid non-standard ports such as `4443`/`8095` that stand out to DPI), Cloudflare WARP endpoints intermittently route a connection to a regular HTTPS frontend instead of the WARP MASQUE listener (`the WARP endpoint's key doesn't match \"publicKey\"`).\n- Without retry, that single transient rejection immediately fails `establish()`, aborts the waiting client socket mid-handshake (`socket disconnected unexpectedly`), and caches `c.lastErr` for `retryInterval` (`1s`), failing other concurrent client sockets arriving in that window.\n\n### Details\n\n- Stops retrying immediately if `ctx` (`establishTimeout`) or `c.ctx` (`Client.Close()`) is canceled.\n- Keeps existing `retryInterval` (`1s`) cooldown in `getTunnel()` / `newXmuxConn()` intact so `c.lastErr` is still recorded once all retry attempts fail.\n- Adds unit tests (`TestEstablishRetriesTransientDialErrors`, `TestEstablishStopsOnCancel`) in `proxy/masque/client_test.go`.\n- Verified with `go test -race ./proxy/masque/... ./transport/internet/masque/...`, `gofmt`, and `go run ./infra/vformat/main.go -mode check -pwd ./`.\n"
-    },
-    {
-     "number": 7716,
-     "title": "XDNS finalmask: h2 connections to a DoH resolver stay open after the transport connection ends",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-12-21T20:48:03Z",
-     "updated_at": "2026-12-21T21:20:29Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/issues/7716",
-     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nwith a `https://` resolver every transport connection dials its own h2 connection to the DoH server. when the transport connection ends, some of those h2 connections stay open, nothing in Xray uses or closes them anymore, they live until the DoH server drops them. on v26.11.9 it was 14 and 11 of 40 in two runs, on main 900fb489 0 and 2\n\nDOHResolver.Close cancels the queries and calls CloseIdleConnections right after. the canceled streams are removed from the h2 connection a bit later, so if queries were in flight the connection doesn't count as idle yet and is skipped, and there's no second try. http/1.1 is fine, there a cancel closes the connection\n\n### Reproduction Method\n\ndoh.go is a small h2 DoH server that passes the queries to the XDNS server. put it next to a self-signed cert (cert.crt and cert.key for doh.example.com, its SHA256 goes into pinnedPeerCertSha256), start any http server on 127.0.0.1:18080, then\n\n    go run doh.go 127.0.0.1:15401 127.0.0.1:15301\n    xray run -c server.json\n    xray run -c client.json\n    seq 40 | xargs -P8 -I{} curl -s -o /dev/null -x socks5h://127.0.0.1:15501 http://127.0.0.1:18080/\n    sleep 12; ss -Htn state established \"dport = :15401\"\n\nthe last command shows the connections that are left, all requests are done by then. the logs below are from a run with 4 requests\n\n<details><pre><code>\n// DoH server: h2 only, passes queries to the XDNS server over UDP, 100 ms away like a public one\npackage main\n\nimport (\n\t\"crypto/tls\"\n\t\"io\"\n\t\"log\"\n\t\"net\"\n\t\"net/http\"\n\t\"os\"\n\t\"time\"\n)\n\nfunc main() {\n\tcert, err := tls.LoadX509KeyPair(\"cert.crt\", \"cert.key\")\n\tif err != nil {\n\t\tlog.Fatal(err)\n\t}\n\thttp.HandleFunc(\"/dns-query\", func(w http.ResponseWriter, r *http.Request) {\n\t\tq, _ := io.ReadAll(r.Body)\n\t\tc, err := net.Dial(\"udp\", os.Args[2])\n\t\tif err != nil {\n\t\t\treturn\n\t\t}\n\t\tdefer c.Close()\n\t\tc.Write(q)\n\t\tc.SetReadDeadline(time.Now().Add(5 * time.Second))\n\t\tb := make([]byte, 4096)\n\t\tn, err := c.Read(b)\n\t\tif err != nil {\n\t\t\tw.WriteHeader(502)\n\t\t\treturn\n\t\t}\n\t\ttime.Sleep(100 * time.Millisecond)\n\t\tw.Header().Set(\"Content-Type\", \"application/dns-message\")\n\t\tw.Write(b[:n])\n\t})\n\tln, err := tls.Listen(\"tcp\", os.Args[1], &amp;tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{\"h2\"}})\n\tif err != nil {\n\t\tlog.Fatal(err)\n\t}\n\tlog.Fatal(http.Serve(ln, nil))\n}\n</code></pre></details>\n\n### Client config\n\n<details><pre><code>\n{\"log\":{\"loglevel\":\"debug\",\"dnsLog\":true},\n\"inbounds\":[{\"listen\":\"127.0.0.1\",\"port\":15501,\"protocol\":\"socks\",\"settings\":{\"udp\":false}}],\n\"outbounds\":[{\"protocol\":\"vless\",\"settings\":{\"address\":\"127.0.0.1\",\"port\":15301,\"id\":\"90877f7b-a984-4a3f-9e21-2873990b1894\",\"encryption\":\"none\"},\n\"streamSettings\":{\"network\":\"kcp\",\"kcpSettings\":{\"mtu\":400},\"finalmask\":{\"udp\":[{\"type\":\"xdns\",\"settings\":{\"domains\":[{\"names\":[\"t.example.com\"]}],\n\"resolvers\":[{\"addrs\":[\"https://127.0.0.1:15401/dns-query\"],\"tlsConfig\":{\"serverName\":\"doh.example.com\",\"pinnedPeerCertSha256\":\"2f45a48de0d75194825d1fcc2b7255e64442432b97c9d0c52103e499f247aa7d\"}}]}}]}}}]}\n</code></pre></details>\n\n### Server config\n\n<details><pre><code>\n{\"log\":{\"loglevel\":\"debug\",\"dnsLog\":true},\n\"inbounds\":[{\"listen\":\"127.0.0.1\",\"port\":15301,\"protocol\":\"vless\",\"settings\":{\"clients\":[{\"id\":\"90877f7b-a984-4a3f-9e21-2873990b1894\"}],\"decryption\":\"none\"},\n\"streamSettings\":{\"network\":\"kcp\",\"kcpSettings\":{\"mtu\":400},\"finalmask\":{\"udp\":[{\"type\":\"xdns\",\"settings\":{\"domains\":[{\"names\""
-    },
-    {
-     "number": 7717,
-     "title": "XDNS finalmask: Close the h2 connection of a DoH resolver together with the resolver",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-21T20:48:08Z",
-     "updated_at": "2026-12-21T21:20:28Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/pull/7717",
-     "body": "closing the DoH resolver cancels its queries and right after that closes the idle connections, but an h2 connection whose canceled streams are not gone yet doesn't count as idle, so it was skipped and stayed open until the server dropped it. now the TCP connection is closed together with the resolver, the tcp resolver does the same\n\nwith the setup from the issue 11-14 of 40 connections stayed open on v26.11.9, on main 0-2, with this change 0. the new test keeps 4 queries in flight and fails on main in 32 of 40 runs on linux and 39 of 40 on windows. #7674 changes the same dial function, i'll merge whichever goes second\n\nFixes #7716\n"
-    },
-    {
-     "number": 7533,
-     "title": "TUN: a UDP flow outlives its socket, so the next program on that source port inherits its route (DNS/UDP leak on Windows)",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-11-30T11:02:27Z",
-     "updated_at": "2026-12-21T21:17:03Z",
-     "user": "sliva-name",
-     "url": "https://github.com/XTLS/Xray-core/issues/7533",
-     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nVersion: v26.11.9 (latest release), Windows 11. The code involved is unchanged on `main` (ded8443).\n\nThe TUN inbound keys UDP flows by the source address and port only (`proxy/tun/udp_fullcone.go`, `udpConns[src]`). The first packet's destination picks the route. Every later packet from that source goes into the same flow and leaves through the same outbound to its own destination (`data.UDP`), without passing routing again. The TUN cannot see the program close its socket, so the flow lives until the outbound's idle timeout (`connIdle`, 300 s by default; flows of 5–15 min were observed).\n\nWindows hands out ephemeral ports again quickly. If the new owner of the port sends UDP within that window, its packets enter the old flow and take the old flow's outbound. When that outbound is `freedom`, the packets leave by the physical interface with the real IP: DNS queries, QUIC, anything UDP. Routing rules and `autoSystemWfpBlockLeak` do not apply: the packets did enter the TUN, and Xray itself sends them out.\n\nThe common trigger on Windows is multicast. The DNS Client service sends LLMNR (224.0.0.252:5355) and mDNS (224.0.0.251:5353) queries on every interface, the TUN included, from ephemeral ports. It does so for single-label names and for names DNS did not resolve. The TUN stack drops packets *from* multicast addresses but not packets *to* them (`stack.go`, `p.src.IsMulticast()`), so they reach routing. With the usual `geoip:private → direct` rule they go to `freedom`, and each one leaves a `direct` flow on its source port.\n\nMeasured on a real setup:\n- Setup: TUN with `autoSystemWfpBlockLeak: [\"dns\"]` and `autoOutboundsInterface`, `port 53 → dns` outbound, `geoip:private → direct`, everything else to a proxy.\n- UDP DNS queries to 1.1.1.1:53 from fresh OS-chosen ports: 15–25 % reached the resolver from the real IP instead of the proxy (checked with `whoami.cloudflare` TXT CH). TCP: none.\n- The same queries from ports outside the dynamic range (20000–29999): 0 of 40.\n- A port that leaked once leaked every time (5 of 5), until its flow expired.\n- STUN from fresh ports: 9 of 40 showed the real IP. So this is not limited to DNS.\n- 30 `Resolve-DnsName <name> -LlmnrOnly` lookups added about 390 UDP sockets in xray.exe. On that machine xray.exe held about 4,900 UDP sockets, one `freedom` socket per such flow.\n\nThis is a different leak from #6454: there the OS sent DNS outside the TUN, which `autoSystemWfpBlockLeak` (#6853) now blocks. This one goes through the TUN and leaks with `autoSystemWfpBlockLeak` on.\n\nClient-side workaround in use: `freedom` `finalRules` `{\"action\": \"block\", \"ip\": [\"224.0.0.0/4\", \"255.255.255.255/32\", \"ff00::/8\"], \"delay\": 0}` in TUN mode. A blocked flow then ends at once. Routing multicast to `blackhole` instead, or a `block` final rule with the default delay, holds the UDP flow 30–90 s. The next owner of the port then has its UDP silently dropped for as long as it keeps sending.\n\nPossible directions, for the maintainers to judge:\n1. Drop packets to multicast and broadcast destinations in the TUN stack: they are link-local and cannot be proxied meaningfully. This removes the common trigger.\n2. Do not let a flow carry packets to a destination that routing would send elsewhere. For example, re-check routing for a new destination, or route by source and destination. This is the root cause, but it touches the full-cone design.\n3. End TUN UDP flo"
-    },
-    {
-     "number": 7618,
-     "title": "TUN inbound: Drop packets to multicast and limited broadcast destinations",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-09T23:21:04Z",
-     "updated_at": "2026-12-21T21:17:01Z",
-     "user": "Shilmoon",
-     "url": "https://github.com/XTLS/Xray-core/pull/7618",
-     "body": "Refs #7533 (the first \"possible direction\" there)\n\nThe TUN stack drops packets from a multicast source, but it still accepts packets sent to a multicast group or to 255.255.255.255. Each mDNS, SSDP, LLMNR, WS-Discovery or DHCP broadcast that the OS sends into the TUN then opens a UDP session and goes out through the outbound, though one-to-many packets cannot be proxied anyway. With the default route in the TUN on a Windows PC I counted about 22,000 such sessions in 10 minutes. #7533 names this traffic as the main trigger of its leak on Windows.\n\n## Change\n\n`stack.input` also drops packets whose destination is multicast or the limited broadcast address, next to the existing checks.\n\nLeft out on purpose: subnet-directed broadcasts (the stack does not know the LAN prefix) and Windows route metrics.\n\n## Test\n\n`TestNoSessionsForMulticastOrBroadcast` sends UDP, ping and TCP SYN to IPv4/IPv6 multicast and to 255.255.255.255, then checks that only a unicast packet opens a session. It fails on main (`unexpected session to udp:224.0.0.251:5353`) and passes with this change. `go test -race ./proxy/tun/...` passes; the WireGuard and MASQUE packages, which share the stack, pass too.\n"
-    },
-    {
-     "number": 7715,
-     "title": "common/buf: Reuse Buffer headers for stream reads",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-21T13:34:51Z",
-     "updated_at": "2026-12-21T21:15:14Z",
-     "user": "romanrublev",
-     "url": "https://github.com/XTLS/Xray-core/issues/7715",
-     "body": "While profiling XHTTP downloads, I noticed that `SingleReader` allocates a new `Buffer` on every read, even though the underlying 8 KiB byte array is already pooled.\n\nI tried reusing the entire `Buffer` through a dedicated `sync.Pool` for `SingleReader` and `ReadVReader`. The change is limited to `common/buf` and preserves the existing public API.\n\nMeasured on Linux arm64, Go 1.27.2, based on `900fb48`, using VLESS over XHTTP/2 with TLS.\n\n| Client metric | Before | After |\n|---|---:|---:|\n| Total allocations, 1 GiB download, single stream | 15.78 MiB | 9.40 MiB |\n| Allocation count | 549,152 | 409,864 |\n| GC cycles | 6 | 4 |\n\nThe reduction was consistent across all 12 paired runs. With 128 concurrent streams, allocated bytes also dropped by approximately 31%.\n\nThroughput and live heap usage remained roughly unchanged.\n\nWould you be open to a small PR implementing this? I can include regression tests and reproducible benchmarks."
-    },
-    {
-     "number": 6103,
-     "title": "TLS : tls spoofing",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-05-09T16:20:08Z",
-     "updated_at": "2026-12-21T19:33:36Z",
-     "user": "codewithtamim",
-     "url": "https://github.com/XTLS/Xray-core/pull/6103",
-     "body": "fix #5964\r\n\r\n### RawPacket aka TLS Spoofing\r\n\r\nSo first lets talk about the idea,\r\n\r\nwhen you connect to a xray server, the censors can see your TLS ClientHello, read the SNI, and figure out what you are doing and block :)\r\n\r\nThe RawPacket aka TLS spoofing fixes that by injecting a fake TLS ClientHello before the real one Hits.\r\n\r\n\r\nThe fake one carries like a decoy domain (ex. baidu.com) and then the real one carries your actual destination (ex. www.example.com).\r\n\r\nA sensor that captures the first packet sees baidu.com and think that you are just browsing, and everything is okay with that, but in reality your connection goes through :)\r\n\r\n\r\nIt can be configured in the `finalmask.tcp` okay? and its only for client side.\r\n\r\n\r\n### How everything works\r\n\r\n\r\nWhen Xray dials a TCP connection and the first `Write()` happens (which also triggers the real TLS handshake) , our Raw Packet setup does the following.\r\n\r\n1.builds a fake Tls ClientHello with whatever SNI you want or you have option to provide the raw bytes (b64).\r\n\r\n2.Then we. wrap it in a raw TCP/ip packet.\r\n\r\n3.Then deliberately we corrupt the TCP header using whatever method is selected okay?\r\n\r\n4. Then we shoot it out via a raw socket\r\n\r\n5. Then immediately let the real `Write()` go through normally\r\n\r\n\r\nIn short : two packets arrive at the server back to back and the fake one gets dropped by the servers TCP stack because of the corruption and then the real handshake proceeds like nothing happened.\r\n\r\n\r\n### Config Example\r\n\r\n```json\r\n{\r\n  \"streamSettings\": {\r\n    \"finalmask\": {\r\n      \"tcp\": [\r\n        {\r\n          \"type\": \"rawpacket\",\r\n          \"settings\": {\r\n            \"sni\": \"baidu.com\",\r\n            \"payload\": \"\",\r\n            \"method\": \"wrong-sequence\",\r\n            \"ttl\": 3,\r\n            \"count\": 1\r\n          }\r\n        }\r\n      ]\r\n    }\r\n  }\r\n}\r\n```\r\n\r\n\r\n### Available Fields\r\n\r\n`sni` : The domain to put in the fake ClientHello. If you set this, it will auto generate a valid TLS ClientHello for you automatically. If you set `payload` and `sni` same time , sni wins here.\r\n\r\n```\r\n\"sni\": \"baidu.com\"\r\n```\r\n\r\n`payload` : If you don't want an auto gnrated ClientHello, then just encode your raw bytes that you want into base64 and put them here. I have added an option to do it from command line also. Do like this \r\n\r\n```\r\n xray tls fake-hello google.com\r\n ```\r\n\r\nIt will out the thing and then just copy paste.\r\n\r\n\r\nNote : If `sni` and payload are empty or not set , the raw packet does nothing and the connection goes through normally.\r\n\r\n\r\n`method` : It defines how we corrupt the fake packet so the server drops it.\r\n\r\n`wrong-sequence` : It duplicates the sequence number (looks like a retransmission so server drops it)\r\n\r\nSo we grab the kernels `snd_nxt` ( the next sequence number the kernel expects to send), then subtract the length of the fake payload and then use that as the sequence number of the injected packet. The results then is a duplicate of the. last segment, so the receivers TCP stack sees it as a retransmit at best, or like out of window at worst and then drops it.\r\n\r\n\r\n`wrong-checksum`: It flips all the bits in the TCP checksum (so server sees a bad checksum and drops it)\r\n\r\nWe build the packet with a correct checksum and then flip every bit(^0xFFFF). The receiver then validates the checksum and its wrong, so the packet goes in trash.\r\n\r\n`wrong-ack`: It sets ACK number way outside the receive window (so server sends dup ACK then drops it)\r\n\r\nIt sets the ACK number to `rcv_nxt - window/2` and that's way outside of the receivers window, and the kernel responds with a dup ACK containing the correct sequence number, then drops it.\r\n\r\n`wrong-md5` : This adds a fake TCP MD5 signature option and server without MD5 drops it\r\n\r\nHere we append a TCP option with kind=19 and length=18 to the TCP header. The kind 19 is the MD5 signature option (RFC 2385), if the receiver doesn't use TCP MD5 (which is basically everything except some BGP routers), it sees an unknown option"
     }
    ],
    "comments": [
+    {
+     "id": 8015887839,
+     "issue": 7543,
+     "issue_title": "Config, API: Remove Protobuf config layer and replace gRPC API with HTTP/JSON API",
+     "created_at": "2026-12-24T01:21:07Z",
+     "user": "Jasper344612",
+     "url": "https://github.com/XTLS/Xray-core/pull/7543#issuecomment-8015887839",
+     "body": "我们将会考虑这个字段设计"
+    },
     {
      "id": 8001738725,
      "issue": 7508,
@@ -1682,218 +1603,22 @@
      "user": "handgpt",
      "url": "https://github.com/XTLS/Xray-core/pull/7700#issuecomment-7933520713",
      "body": "@RPRX 改好了，去掉了 `sql.driver`，现在看 endpoint 里的 `postgres://` 或 `mysql://` 就行。两边共用一套读写逻辑，也不再写死 InnoDB 了。两个库都实测过，上下行都跑通了。"
-    },
-    {
-     "id": 7929590617,
-     "issue": 5098,
-     "issue_title": "[FR] add dnsTags to DNS Outbound",
-     "created_at": "2026-12-21T23:01:11Z",
-     "user": "gfw-killer",
-     "url": "https://github.com/XTLS/Xray-core/issues/5098#issuecomment-7929590617",
-     "body": "Recently Xray-core had a lot of big structural changes and refactors\nIs there a hope for Xray-core to have multiple built-in DNS servers, so each outbound can have it's dedicated built-in DNS server\n\nAnd recently i had the idea to send RCODE#3 to all DNS queries for non-existing TLDs in server\nand in the client, use localhost dns to resolve them all\nI found no way to do it. is it impossible in Xray? even geosite files has no list of fresh TLDs to use\nhttps://data.iana.org/TLD/tlds-alpha-by-domain.txt"
-    },
-    {
-     "id": 7928937581,
-     "issue": 6824,
-     "issue_title": "XHTTP: randomize packet-up size per request",
-     "created_at": "2026-12-21T22:35:54Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/pull/6824#issuecomment-7928937581",
-     "body": "@RPRX you're right, i had only one upload in the connection. with four at once 39 of 622 look like the full size, not 200 of 208, so it only shows when a big upload is alone in its connection. then it's a small thing, and i wouldn't take it without the top up because of the speed\n"
-    },
-    {
-     "id": 7928220767,
-     "issue": 6824,
-     "issue_title": "XHTTP: randomize packet-up size per request",
-     "created_at": "2026-12-21T22:07:55Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/6824#issuecomment-7928220767",
-     "body": "~~想到过这个但是 h2 是 mux，TLS 外不太能准确区分每条流吧~~"
-    },
-    {
-     "id": 7928170991,
-     "issue": 7674,
-     "issue_title": "common/http2: Add Chromium imitation, which is enabled by default for almost all h2 clients in Xray-core",
-     "created_at": "2026-12-21T22:06:14Z",
-     "user": "romanrublev",
-     "url": "https://github.com/XTLS/Xray-core/pull/7674#issuecomment-7928170991",
-     "body": "@RPRX I also tried reducing `maxConnections` from 3 to 2 on `c7d3c58`, keeping the other XMUX defaults unchanged.\n\nSame Nginx setup, shared 1 Gbps link, 150 ms RTT, eight concurrent downloads. Median throughput over 4 runs, in Mbps.\n\n| Packet loss | 2 connections | 3 connections |\n|---|---:|---:|\n| 0% | 686 | 902 |\n| 0.01% | 132 | 167 |\n| 0.1% | 14.7 | 23.5 |\n| 1% | 2.25 | 3.15 |\n\nThree connections were faster in 15 out of 16 paired runs.\n\nI also measured latency for small requests during the downloads. At 1% loss, three connections reduced p95/p99 from 7.6/9.2s to 5.2/6.4s, though the latency results were mixed at lower loss rates.\n\nTwo connections can get close on a clean link, but given the throughput difference under packet loss, I'd keep three as the default.\n"
-    },
-    {
-     "id": 7928129757,
-     "issue": 7674,
-     "issue_title": "common/http2: Add Chromium imitation, which is enabled by default for almost all h2 clients in Xray-core",
-     "created_at": "2026-12-21T22:04:46Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7674#issuecomment-7928129757",
-     "body": "@4RH1T3CT0R7 看了眼一个是类似 panic 问题，一个是用得很少的 header-custom，这两种直接发 issue 和 PR 修复就行"
-    },
-    {
-     "id": 7927955521,
-     "issue": 6824,
-     "issue_title": "XHTTP: randomize packet-up size per request",
-     "created_at": "2026-12-21T21:57:45Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/pull/6824#issuecomment-7927955521",
-     "body": "@RPRX measured it on top of #7674, it does help: from the lengths of the TLS records the size of every POST can be seen without decrypting. now all full POSTs of a proxied connection have one size, with this PR they are all different. but the default is fixed at 1000000, so nothing changes unless scMaxEachPostBytes is set to a range, 200 of 208 POSTs were 999496 bytes both before and after\n\nit also costs speed. the pipe gives up to 1 MB, a random part of it goes out, and the rest goes as one more small POST with its own 30 ms. topping up the rest with what is already in the pipe before splitting brings the speed back. so i'd take it with that, and make the default a range, otherwise it's only for those who set it\n\n```\npacket-up, one connection, 3 uploads of 64 MB, scMaxEachPostBytes 500000-1000000\n                  MiB/s    POSTs   different sizes\nnow               17-28    276     9\nthis PR           15       407     122\nwith the top up   23       269     66\n```\n\n<details><summary>the top up</summary>\n\n```go\npostSize := scMaxEachPostBytes.rand()\nif remainder.Len() > 0 && remainder.Len() < postSize {\n\tif more, err := uploadPipeReader.ReadMultiBufferTimeout(0); err == nil {\n\t\tremainder, _ = buf.MergeMulti(remainder, more)\n\t}\n}\nremainder, chunk = buf.SplitSize(remainder, postSize)\n```\n\n</details>\n"
-    },
-    {
-     "id": 7927870902,
-     "issue": 7674,
-     "issue_title": "common/http2: Add Chromium imitation, which is enabled by default for almost all h2 clients in Xray-core",
-     "created_at": "2026-12-21T21:54:28Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/pull/7674#issuecomment-7927870902",
-     "body": "@RPRX sent two private security reports today, GHSA-5j8g-wqmc-j68f and GHSA-93xg-6f89-qrqg, could you take a look when you have time. both are reproduced on v26.11.9 and main, the fixes are small, i can send them however you prefer\n"
-    },
-    {
-     "id": 7927778390,
-     "issue": 7674,
-     "issue_title": "common/http2: Add Chromium imitation, which is enabled by default for almost all h2 clients in Xray-core",
-     "created_at": "2026-12-21T21:50:51Z",
-     "user": "romanrublev",
-     "url": "https://github.com/XTLS/Xray-core/pull/7674#issuecomment-7927778390",
-     "body": "@RPRX I tested `c7d3c58` behind Nginx with a shared 1 Gbps bottleneck, 150 ms RTT and eight concurrent downloads.\n\nDefault XMUX opened 3 connections. I also tried `maxConcurrency: 2` (4 connections, 2 streams each).\n\nMedian throughput over 3 runs, in Mbps.\n\n| Packet loss | main | PR default | PR 4×2 |\n|---|---:|---:|---:|\n| 0% | 920 | 947 | 946 |\n| 0.01% | 204 | 205 | 279 |\n| 0.1% | 23.8 | 22.5 | 35.0 |\n| 1% | 3.28 | 3.00 | 4.25 |\n\nClient TLS records per 30 MB were 3875, 13.3 and 13.2 respectively, normalized over 300 MB without packet loss.\n\nThe defaults already saturate a shared gigabit link. With packet loss, 4×2 was 36–56% faster than the default in these short runs, though client RSS was higher.\n\nI'd be inclined to keep the current defaults.\n"
-    },
-    {
-     "id": 7927753057,
-     "issue": 6824,
-     "issue_title": "XHTTP: randomize packet-up size per request",
-     "created_at": "2026-12-21T21:49:52Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/6824#issuecomment-7927753057",
-     "body": "@4RH1T3CT0R7 看一下这个会不会对减少特征有所帮助"
-    },
-    {
-     "id": 7927637659,
-     "issue": 7674,
-     "issue_title": "common/http2: Add Chromium imitation, which is enabled by default for almost all h2 clients in Xray-core",
-     "created_at": "2026-12-21T21:45:39Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7674#issuecomment-7927637659",
-     "body": "~~反正也是能跑满家庭千兆带宽，其实两条底层连接的数据可能和三条差不多，要不是会加剧队头阻塞问题就改成同时开两条了~~"
-    },
-    {
-     "id": 7927388190,
-     "issue": 7674,
-     "issue_title": "common/http2: Add Chromium imitation, which is enabled by default for almost all h2 clients in Xray-core",
-     "created_at": "2026-12-21T21:36:39Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/pull/7674#issuecomment-7927388190",
-     "body": "@RPRX done, the transport has a Browser type now: http2.Chromium for all of these, go's own h2 when it's not set, and firefox will be one more value after this. main is merged in, the conflict was with #7717\n\nabout several connections, xmux already opens 3 by default, i measured on one on purpose. with the defaults eight streams get 0.9-1.1 Gbps at 150 ms and main 1.5-1.7, every connection had its own 1 Gbit in that test\n"
-    },
-    {
-     "id": 7927350053,
-     "issue": 7700,
-     "issue_title": "XDRIVE: Add shared SQL storage for PostgreSQL and MySQL",
-     "created_at": "2026-12-21T21:35:12Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7700#issuecomment-7927350053",
-     "body": "不要弄个 `sql.driver` 这种 sub-service，每种数据库都写一套太复杂了，innodb 只能 MySQL 吧？写个 PostgreSQL 也能用的"
-    },
-    {
-     "id": 7927249176,
-     "issue": 7674,
-     "issue_title": "common/http2: Add Chromium imitation, which is enabled by default for almost all h2 clients in Xray-core",
-     "created_at": "2026-12-21T21:31:19Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7674#issuecomment-7927249176",
-     "body": "@4RH1T3CT0R7 另外 rebase"
-    },
-    {
-     "id": 7926812656,
-     "issue": 7715,
-     "issue_title": "common/buf: Reuse Buffer headers for stream reads",
-     "created_at": "2026-12-21T21:15:14Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7715#issuecomment-7926812656",
-     "body": "已有计划"
-    },
-    {
-     "id": 7926715040,
-     "issue": 7674,
-     "issue_title": "common/http2: Add Chromium imitation, which is enabled by default for almost all h2 clients in Xray-core",
-     "created_at": "2026-12-21T21:12:02Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7674#issuecomment-7926715040",
-     "body": "可能是现实考量，使用 Chrome 浏览网页时会对着 N 个域名开 h2 而不是聚合一起、也得防抢带宽，~~对我们来说也得开多条 h2~~\r\n\r\n@4RH1T3CT0R7 别用 chromium true 这种形式，common/http2 加个 type chromium 之类的，合了这个 PR 后你再加个 firefox"
-    },
-    {
-     "id": 7926089761,
-     "issue": 7674,
-     "issue_title": "common/http2: Add Chromium imitation, which is enabled by default for almost all h2 clients in Xray-core",
-     "created_at": "2026-12-21T20:48:01Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/pull/7674#issuecomment-7926089761",
-     "body": "@RPRX i ran real chrome 159 over the same link to see what it does, and it has no trick there: one connection, the same 6 MiB and 15 MiB windows, updates of a bit more than 3 MiB. it gets 166 Mbps on one stream and 410 on eight, the same as this PR before ccde8392. now it's 277 and 577 with the same number of records, so it's ready from my side\n\n@romanrublev right, it's 31/64, i wrote 15/32 by mistake. here both give the same on eight streams, so i'd keep it. updating only the connection window at a quarter gives about 670, but with a third more records\n\n```\n1 Gbit, 150 ms RTT       1 stream   8 streams   client records per 30 MB\nchrome 159               166 Mbps   410 Mbps    14-15\nmain                     214        921-977     3663\nthis PR                  277        577         14\n```\n"
-    },
-    {
-     "id": 7925570652,
-     "issue": 7674,
-     "issue_title": "common/http2: Add Chromium imitation, which is enabled by default for almost all h2 clients in Xray-core",
-     "created_at": "2026-12-21T20:28:07Z",
-     "user": "romanrublev",
-     "url": "https://github.com/XTLS/Xray-core/pull/7674#issuecomment-7925570652",
-     "body": "@4RH1T3CT0R7 @RPRX I tested both thresholds behind Nginx 1.30.9. Since `ccde839` uses `31/64`, I also tried `15/32` locally, changing only `chromiumHold`.\n\n1 Gbps, 150 ms RTT, XHTTP/2 stream-one, one connection. Median download speeds over 3 single-stream and 6 eight-stream runs.\n\n| | main | 15/32 | 31/64 |\n|---|---:|---:|---:|\n| 1 stream | 215 Mbps | 239 Mbps | 240 Mbps |\n| 8 streams | 936 Mbps | 495 Mbps | 471 Mbps |\n| Client TLS records per 30 MB (1 stream) | 3740 | 14.1 | 13.7 |\n| Client TLS records per 30 MB (8 streams) | 3929 | 13.6 | 13.5 |\n\nRecord counts are normalized over a 300 MB download.\n\nBoth thresholds look good for a single stream. `15/32` was about 5% faster with eight streams, winning 4 out of 6 runs, with almost identical record counts. The remaining gap to main at eight streams is still quite substantial though."
-    },
-    {
-     "id": 7924864546,
-     "issue": 7674,
-     "issue_title": "common/http2: Add Chromium imitation, which is enabled by default for almost all h2 clients in Xray-core",
-     "created_at": "2026-12-21T20:03:01Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7674#issuecomment-7924864546",
-     "body": "~~我刚想说 Chrome 这样的软件应该有别的技巧来保障传输速度，不至于严重降速，你们再多看看，ready 后说一声我再合并~~"
-    },
-    {
-     "id": 7924585000,
-     "issue": 7674,
-     "issue_title": "common/http2: Add Chromium imitation, which is enabled by default for almost all h2 clients in Xray-core",
-     "created_at": "2026-12-21T19:53:23Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/pull/7674#issuecomment-7924585000",
-     "body": "@RPRX found something better than the choice i gave you, no need to pick between those. chromium gives the window back when more than half of it is used, and then the rest that's on the way is always a bit less than half, so it never triggers a second update and it's one update per round trip. giving it back a bit before half (15/32) makes it two, with the same number of records\n\na CDN could see that the updates are slightly under half and not slightly over, from outside nothing changes. eight streams are still slower than main at this RTT, that's chrome's 15 MiB for the connection, h2Params can raise it\n\n```\n1 Gbit, 150 ms RTT (delay proxy), 3 runs each\nwindow given back      1 stream   8 streams   client records per 30 MB\nmain, every 4 KB       214 Mbps   921-977     3663\nover 1/2, as chrome    167        413         14\na bit before 1/2       277        577         14\na bit before 1/4       288        671         29\n```\n"
-    },
-    {
-     "id": 7924023506,
-     "issue": 7674,
-     "issue_title": "common/http2: Add Chromium imitation, which is enabled by default for almost all h2 clients in Xray-core",
-     "created_at": "2026-12-21T19:32:10Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/pull/7674#issuecomment-7924023506",
-     "body": "pushed equal siblings in fefd1622, the same variant that @romanrublev just tested: the first HEADERS stays exclusive like chrome, a stream that starts next to open ones is a sibling on stream 0 with the weight of its urgency. thanks to both of you for the numbers, and the line in the description about eight streams getting faster was wrong, fixed it\n\nthe speed goes where roman says. the window is given back like in chromium, only after half of it, so the client keeps up to half the window and only the other half is in flight. with chrome's 15 MiB the connection can't carry more than about 840 Mbps at 150 ms anyway. @RPRX half is what chrome does and gets, a quarter is faster than main on one stream with twice as many small records as now, which one do you want\n\n```\n1 Gbit, 150 ms RTT (delay proxy), XHTTP/2 stream-one, one connection, 3 runs each\nwindow given back    1 stream   8 streams   client records per 30 MB\nmain, every 4 KB     214 Mbps   978 Mbps    3663\n1/2, now in the PR   167        412         14\n1/4                  249        618         27\n1/8                  286        716         53\n```\n"
-    },
-    {
-     "id": 7923940949,
-     "issue": 7674,
-     "issue_title": "common/http2: Add Chromium imitation, which is enabled by default for almost all h2 clients in Xray-core",
-     "created_at": "2026-12-21T19:28:55Z",
-     "user": "romanrublev",
-     "url": "https://github.com/XTLS/Xray-core/pull/7674#issuecomment-7923940949",
-     "body": "@4RH1T3CT0R7 I went ahead and tested the equal siblings approach as well. I compared it against `cb77c7f` behind Nginx 1.30.9, keeping `Exclusive` only on the first stream.\n\nI ran each build four times at 1 Gbps with 150 ms RTT.\n\n| Metric | Current HEAD | Equal siblings |\n|---|---:|---:|\n| Single-stream download | 164 Mbps | 165 Mbps |\n| New streams p95 | 167 ms | 166 ms |\n| New streams p99 | 175 ms | 174 ms |\n\nI also tested two concurrent downloads sharing one HTTP/2 connection, starting the second one 3 seconds later.\n\nAt 100 Mbps with 60 and 150 ms RTT, equal siblings gave a more balanced bandwidth split in 6 out of 8 paired runs, although I still saw occasional severe imbalance.\n\nI'd still prefer equal siblings for proxy use. I didn't see a consistent throughput or latency penalty, and bandwidth sharing generally improved."
-    },
-    {
-     "id": 7923180181,
-     "issue": 7674,
-     "issue_title": "common/http2: Add Chromium imitation, which is enabled by default for almost all h2 clients in Xray-core",
-     "created_at": "2026-12-21T18:58:53Z",
-     "user": "romanrublev",
-     "url": "https://github.com/XTLS/Xray-core/pull/7674#issuecomment-7923180181",
-     "body": "@4RH1T3CT0R7 I tested `cb77c7f` against `main` (`900fb48`) behind Nginx 1.30.9, with one continuous download and small 1 KiB requests sharing the same XHTTP/2 connection.\n\nAt 1 Gbps, 150 ms RTT, no packet loss, four runs per build:\n\n| Metric | main | This PR |\n|---|---:|---:|\n| Single-stream download | 220 Mbps | 164 Mbps |\n| New streams p95 | 156 ms | 167 ms |\n| New streams p99 | 160 ms | 178 ms |\n| Pre-existing stream p99 | 160 ms | 178 ms |\n\nAt 100 Mbps with 60 and 150 ms RTT, both throughput and latency were nearly identical between builds.\n\nI didn't see a clear advantage for newer streams in this workload. I'd also lean towards equal siblings for proxy use, although I haven't tested that implementation yet.\n"
-    },
-    {
-     "id": 7913546160,
-     "issue": 6103,
-     "issue_title": "TLS : tls spoofing",
-     "created_at": "2026-12-21T13:26:34Z",
-     "user": "vincentng295",
-     "url": "https://github.com/XTLS/Xray-core/pull/6103#issuecomment-7913546160",
-     "body": "Never mind, there’s no need to merge it; I can just fork Xray myself and add this feature for my own personal use. That works fine for me, as the \"SNI spoofing\" feature is really only necessary in the country where I’m currently located — a place where ISPs enforce strict whitelist-based firewalls or employ Deep Packet Inspection (DPI) — allowing only specific IP addresses belonging to Cloudflare/CDNs, along with a limited set of SNI values.\r\n\r\n~~bonus: The original version of Xray-core is no longer robust enough to meet my needs or those of my community; even simple requests—such as configuring DNS for specific purposes—are rejected. And only feature serving the majority will be accepted. Keeping the core minimal makes sense for the maintainers, so perhaps it's time to fork it and build the features we actually need.~~"
     }
    ]
   },
   "amnezia-vpn/amnezia-client": {
    "issues": [
+    {
+     "number": 3610,
+     "title": "Build provenance в релизах",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-19T15:45:54Z",
+     "updated_at": "2026-12-23T19:13:02Z",
+     "user": "EternalBlueInfinity",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3610",
+     "body": "Очень хотелось бы видеть некое подтверждение того, что бинарники в релизах соответствуют тем исходникам, из которых они собраны. VPN клиенты в этом плане все-таки штука особая, и доверие к ним просто так не раздается и его слишком много не бывает. Аудит, не аудит, а с учётом описанных вами же попыток атак на вашу инфраструктуру такая мера лишней не будет.\n\nЕсли есть такая возможность, нужно сделать включение build provenance / release attestation в список того, что попадает в итоговый релиз.\nПример клиента, где так уже сделали - https://github.com/Lemonochka/keqdroid/releases"
+    },
     {
      "number": 3606,
      "title": "fix(xray): read tun2socks stderr without nested event loop",
@@ -1937,17 +1662,6 @@
      "user": "ppoult",
      "url": "https://github.com/amnezia-vpn/amnezia-client/issues/2787",
      "body": "### **Environment**\n\nmacos 26.2, build 25C56\napple silicon, arm64\namnezia vpn 4.8.19\nthe application binaries are x86_64 and run through rosetta\nfull-tunnel wireguard/amneziawg connection\nwi-fi network with multiple access points\n\n### Actual behavior\n\nWhen macos roams between two access points with the same ssid, amnezia vpn immediately enters a reconnect loop. The wireguard-go process is restarted and all network connections are interrupted.\n\n```\n11:22:43.793 wi-fi: APPLE80211_M_ROAMED\n11:22:43.888 wi-fi: roamed between access points on channel 48\n11:22:44.246 amnezia vpn: Reconnect triggered on Reconnecting during inappropriate state; ignoring slot\n11:22:44 wireguard-go process restarted\n```\n\nThe reconnect message is repeated dozens of times. \nDuring one reconnect, packet loss through the vpn reached 38%, while packet loss to the local router remained 0%. mtu tests and repeated https requests work normally between reconnects.\n\nNo system proxy is configured, other vpn clients are disconnected, and third-party network filtering is disabled.\n\n### Expected behavior\n\nThe vpn should remain connected or perform a normal handshake after wi-fi roaming without restarting wireguard-go or interrupting active connections.\n\n### Additional information\n\nThe same wi-fi network works normally on a phone. The problem appears specific to the macos client’s handling of network-path changes. "
-    },
-    {
-     "number": 3610,
-     "title": "Build provenance в релизах",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-19T15:45:54Z",
-     "updated_at": "2026-12-23T18:46:40Z",
-     "user": "EternalBlueInfinity",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3610",
-     "body": "Очень хотелось бы видеть некое подтверждение того, что бинарники в релизах соответствуют тем исходникам, из которых они собраны. VPN клиенты в этом плане все-таки штука особая, и доверие к ним просто так не раздается и его слишком много не бывает. Аудит, не аудит, а с учётом описанных вами же попыток атак на вашу инфраструктуру такая мера лишней не будет.\n\nЕсли есть такая возможность, нужно сделать включение build provenance / release attestation в список того, что попадает в итоговый релиз.\nПример клиента, где так уже сделали - https://github.com/Lemonochka/keqdroid/releases"
     },
     {
      "number": 3632,
@@ -2146,42 +1860,18 @@
      "user": "vkamn",
      "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3622",
      "body": ""
-    },
-    {
-     "number": 3418,
-     "title": "[Linux] Split tunneling doesn't work",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-11-05T22:47:55Z",
-     "updated_at": "2026-12-21T21:12:10Z",
-     "user": "szekelyisz",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3418",
-     "body": "**Describe the bug**\nNo matter what I set split tunneling to, my traffic always goes through the VPN.\n\n**To Reproduce**\nSteps to reproduce the behavior:\n1. Go to Split tunneling settings\n2. Select Via VPN and leave the list empty\n3. Check your external IP address\n4. Disconnect, select Directly, leave list empty\n5. Check your external IP address\n\n**Expected behavior**\nThose two checks above should have showed different IP addresses, but they both show the VPN server's address. You can try with adding *.nonexistent to the list, same results.\n\n**Desktop (please complete the following information):**\n - OS: Debian 13\n - AmneziaVPN app version: 5.1.0.6 (Nov  2 2026, ac175c8)\n\n**Server (please complete the following information):**\n - Self hosted\n - OS: Debian 13\n"
-    },
-    {
-     "number": 3620,
-     "title": "fix(AVPN-66): windows xray error 804",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-21T17:24:46Z",
-     "updated_at": "2026-12-21T20:14:10Z",
-     "user": "yp-amnezia",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3620",
-     "body": ""
-    },
-    {
-     "number": 3605,
-     "title": "Incorrect split tunneling",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-16T18:55:13Z",
-     "updated_at": "2026-12-21T20:05:06Z",
-     "user": "kuraga",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3605",
-     "body": "<img width=\"910\" height=\"701\" alt=\"screenshot\" src=\"https://github.com/user-attachments/assets/6b665267-ee2c-4793-a6ef-f9eaf2aa5663\" />\n\nПервый адрес маршрутизируется правильно, второй - мимо туннеля.\n\nЧЯДНТ?\n5.1.1.10, Linux"
     }
    ],
    "comments": [
+    {
+     "id": 8005445902,
+     "issue": 3610,
+     "issue_title": "Build provenance в релизах",
+     "created_at": "2026-12-23T19:13:02Z",
+     "user": "srose69",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3610#issuecomment-8005445902",
+     "body": "@EternalBlueInfinity А обычным пользователям что-то скажет провенанс? Обычные пользователи качают с плеймаркета"
+    },
     {
      "id": 8004703328,
      "issue": 3468,
@@ -2289,42 +1979,6 @@
      "user": "C1nderC0ated",
      "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3599#issuecomment-7937306903",
      "body": "We tested again with 8 parallel downloads instead of 4, this time from four servers (30 s per run, auto-tuning on `restricted`, 88–90 Mbit/s in every run on a 100 Mbit/s plan). In the order we ran them:\n\n| xmux | median | p90 | max |\n|---|---|---|---|\n| `maxConcurrency: 1` | 134 ms | 372 ms | 1.1 s |\n| `maxConnections: 4` (as delivered) | 2440 ms | 3116 ms | 4.2 s |\n| `maxConnections: 4` (as delivered) | 1567 ms | 1795 ms | 2.7 s |\n| `maxConcurrency: 1` | 113 ms | 392 ms | 1.7 s |\n\nSo `restricted` alone isn't enough with 8 downloads, and the xmux change helps much more than it did with 4. Seven runs with `maxConcurrency: 1` the day before had medians of 106–184 ms.\n\nDiscord voice was connected during all four runs. Its ping display sat at 2–3.5 s during both runs with the delivered config and only had short spikes up to about 0.5 s during the other two.\n\nDuring the downloads we also opened new TCP connections, one at a time, each with a small HTTP request. With the delivered config, 5 of 10 got no answer within 5 s. With `maxConcurrency: 1`, all 68 got one.\n\nProposal 1 needs a correction, though. Please don't ship `maxConcurrency: 1` as the default for everyone: with Windows' default auto-tuning it did worse than the delivered config in the issue's table (median 2109 ms instead of ~800 ms, one run each).\n\nWhat would help is a way for Premium users to set xmux themselves (the second half of proposal 1), plus proposal 2, because a fresh config puts `maxConnections: 4` back.\n\nThe new runs used a 5.1.1.11 test build, again with a patched `tun2socks.exe`."
-    },
-    {
-     "id": 7926260430,
-     "issue": 3418,
-     "issue_title": "[Linux] Split tunneling doesn't work",
-     "created_at": "2026-12-21T20:54:46Z",
-     "user": "Anton-V-K",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3418#issuecomment-7926260430",
-     "body": "Have you tried adding some existing site to the list like myip.com or 2ip.io?\nI guess, an empty list or the list with invalid entries may be treated as \"all connections go through VPN\", so the described behavior seems to be a bug."
-    },
-    {
-     "id": 7924895329,
-     "issue": 3605,
-     "issue_title": "Incorrect split tunneling",
-     "created_at": "2026-12-21T20:04:08Z",
-     "user": "kuraga",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3605#issuecomment-7924895329",
-     "body": "Так, пока продолжил с логом.\n\n1. `/999999` всё-таки _не_ из добавляемого мной списка исключений.\nВот тут вручную, в чистый список, добавил 3 исключения (`5.255.252.0/22`, `77.88.44.0/23`, `77.88.52.0/22`) и запустил:\n```\n[2026-12-21 19:33:54.412Z] [DEBUG] AmneziaVPN DaemonLocalServerConnection : Command received: activate\n[2026-12-21 19:33:54.412Z] [DEBUG] AmneziaVPN Daemon : Activating interface\n[2026-12-21 19:33:54.419Z] [DEBUG] AmneziaVPN WireguardUtilsLinux : Created wireguard interface amn0\n[2026-12-21 19:33:54.419Z] [DEBUG] AmneziaVPN LinuxRouteMonitor : LinuxRouteMonitor created.\n[2026-12-21 19:33:54.425Z] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding exclusion route for <IP_highly_likely_сервера>/32\n[2026-12-21 19:33:54.425Z] [DEBUG] AmneziaVPN  : Gateway  192.168.1.254  for interface  wlp3s0\n[2026-12-21 19:33:54.425Z] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding exclusion route for 5.255.252.0/22\n[2026-12-21 19:33:54.425Z] [DEBUG] AmneziaVPN  : Gateway  192.168.1.254  for interface  wlp3s0\n[2026-12-21 19:33:54.425Z] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding exclusion route for 77.88.44.0/23\n[2026-12-21 19:33:54.425Z] [DEBUG] AmneziaVPN  : Gateway  192.168.1.254  for interface  wlp3s0\n[2026-12-21 19:33:54.425Z] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding exclusion route for 77.88.52.0/22\n[2026-12-21 19:33:54.425Z] [DEBUG] AmneziaVPN  : Gateway  192.168.1.254  for interface  wlp3s0\n[2026-12-21 19:33:54.425Z] [DEBUG] AmneziaVPN WireguardUtilsLinux : Configuring peer <peer> via <IP_highly_likely_сервера>\n[2026-12-21 19:33:54.426Z] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding exclusion route for <IP_highly_likely_сервера>/32\n[2026-12-21 19:33:54.426Z] [DEBUG] AmneziaVPN  : Gateway  192.168.1.254  for interface  wlp3s0\n[2026-12-21 19:33:54.426Z] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding exclusion route for /999999\n[2026-12-21 19:33:54.426Z] [WARNING] AmneziaVPN LinuxRouteMonitor : Invalid destination prefix\n[2026-12-21 19:33:54.427Z] [DEBUG] AmneziaVPN DnsUtilsLinux : Adding DNS resolver 100.64.0.1 via amn0\n[2026-12-21 19:33:54.427Z] [DEBUG] AmneziaVPN DnsUtilsLinux : Adding DNS resolver 8.8.4.4 via amn0\n[2026-12-21 19:33:54.427Z] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding route to 0.0.0.0/1\n[2026-12-21 19:33:54.427Z] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding route to 128.0.0.0/1\n[2026-12-21 19:33:54.427Z] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding route to ::/1\n[2026-12-21 19:33:54.427Z] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding route to 8000::/1\n[2026-12-21 19:33:54.427Z] [DEBUG] AmneziaVPN Daemon : Connection status: 1\n```\nТут всё работало.\n\n2. Видимо, ломается при добавлении большого списка.\nНо потом не \"восстанавливается\" - и очистка и добавление даже  одной подсети ничего не решает.\nВот тут добавил список [`amnezia-ip-lite.json`](https://github.com/lib4u/amnezia-tunneling-ru/raw/refs/heads/main/amnezia-ip-lite.json) от lib4u/amnezia-tunneling-ru :\n```\n[2026-12-21 19:35:04.358Z] [DEBUG] AmneziaVPN DaemonLocalServerConnection : Command received: activate\n[2026-12-21 19:35:04.358Z] [DEBUG] AmneziaVPN Daemon : Activating interface\n[2026-12-21 19:35:04.365Z] [DEBUG] AmneziaVPN WireguardUtilsLinux : Created wireguard interface amn0\n[2026-12-21 19:35:04.365Z] [DEBUG] AmneziaVPN LinuxRouteMonitor : LinuxRouteMonitor created.\n[2026-12-21 19:35:04.370Z] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding exclusion route for <IP_highly_likely_сервера>/32\n[2026-12-21 19:35:04.370Z] [DEBUG] AmneziaVPN  : Gateway  192.168.1.254  for interface  wlp3s0\n[2026-12-21 19:35:04.370Z] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding exclusion route for 1.1.1.1/32\n[2026-12-21 19:35:04.370Z] [DEBUG] AmneziaVPN  : Gateway  192.168.1.254  for interface  wlp3s0\n[2026-12-21 19:35:04.370Z] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding exclusion route for 101.42.30.13/32\n< ~60 аналогичных строк, адреса из моего списка>\n[2026-12-21 19:35:04.393Z] [DEBUG] AmneziaVPN LinuxRouteMonitor : Adding exclusion route for 120.240.159.92/30\n[2"
-    },
-    {
-     "id": 7868490249,
-     "issue": 3605,
-     "issue_title": "Incorrect split tunneling",
-     "created_at": "2026-12-19T14:07:01Z",
-     "user": "kuraga",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3605#issuecomment-7868490249",
-     "body": "@vuuihc , спасибо, буду исследовать на той неделе!"
-    },
-    {
-     "id": 6915312917,
-     "issue": 3418,
-     "issue_title": "[Linux] Split tunneling doesn't work",
-     "created_at": "2026-11-16T11:36:20Z",
-     "user": "Anton-V-K",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3418#issuecomment-6915312917",
-     "body": "> it might not support wildcard URLs and hostnames\n\nWildcards are definitely not supported.\nActullay the client \"converts\" hostnames to IP-addresses, when you add them to the list.\nIf your issue is related only to wildcards, please, change the subject, so it becomes more specific."
     }
    ]
   },

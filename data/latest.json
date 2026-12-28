@@ -1,6 +1,6 @@
 {
- "generated_at": "2026-12-28T01:04:27Z",
- "since": "2026-12-26T01:04:27Z",
+ "generated_at": "2026-12-28T11:28:22Z",
+ "since": "2026-12-26T11:28:22Z",
  "repos": {
   "net4people/bbs": {
    "issues": [
@@ -97,12 +97,34 @@
   "PurpleI2P/i2pd": {
    "issues": [
     {
+     "number": 1996,
+     "title": "Remove symbolic link in `Dockerfile`",
+     "is_pr": false,
+     "state": "closed",
+     "created_at": "2023-12-29T17:30:13Z",
+     "updated_at": "2026-12-28T05:43:05Z",
+     "user": "vnghia",
+     "url": "https://github.com/PurpleI2P/i2pd/issues/1996",
+     "body": "This line\r\n\r\nhttps://github.com/PurpleI2P/i2pd/blob/69ee6112b3b134c40e4446999ede613d985a9122/contrib/docker/entrypoint.sh#L9\r\n\r\nis causing me trouble when I try to bind mount `/home/i2pd/data/` with a named volume. My suggestion is we remove this line and add a `--certsdir` to `$DEFAULT_ARGS` which will point to `/i2pd_certificates`.\r\n\r\nI can send a PR for this.\r\n\r\nFurthermore, if I want to keep the data in the docker file persistent, I got this error after restart the container (without removing the bind volume): `ln: /home/i2pd/data/certificates/i2pd_certificates: File exists`"
+    },
+    {
+     "number": 2628,
+     "title": "Docker: make certificates symlink creation idempotent",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-11-01T22:00:31Z",
+     "updated_at": "2026-12-28T05:43:04Z",
+     "user": "michaeltg17",
+     "url": "https://github.com/PurpleI2P/i2pd/pull/2628",
+     "body": "## Problem\n\ncontrib/docker/entrypoint.sh runs this on **every** boot:\n\n```sh\nln -s /i2pd_certificates \"$DATA_DIR\"/certificates\n```\n\nOn the first boot (fresh data dir) this creates the symlink in the persistent data volume. On every boot after that, $DATA_DIR/certificates already exists as a symlink to a directory, so `ln` follows it and tries to create the link *inside the target* — i.e. inside /i2pd_certificates, which lives in the image layer:\n\n- writable rootfs: `ln: /home/i2pd/data/certificates/i2pd_certificates: Permission denied` (container user uid 100 vs root:root 755)\n- `read_only: true` container: `ln: /home/i2pd/data/certificates/i2pd_certificates: Read-only file system`\n\nThe failure is non-fatal (the script has no `set -e`), so it is easy to miss, but the entrypoint violates the \"must be re-runnable\" contract and logs one error per restart. Same report against a named volume in #1996.\n\n## Fix\n\nGuard the ln so it only runs when no certificates path exists yet:\n\n```sh\n[ -e \"$DATA_DIR\"/certificates ] || [ -L \"$DATA_DIR\"/certificates ] || ln -s /i2pd_certificates \"$DATA_DIR\"/certificates\n```\n\n- Fresh data dir: symlink created exactly as before.\n- Restart (the common case): existing link left as-is, no write attempted into the image layer — silent on both writable and read-only rootfs.\n- The `-e || -L` pair treats **any** pre-existing path — file, directory, or symlink, including a stale/dangling one — as \"leave untouched\". (A dangling link makes `-e` false on its own, which would still let `ln` fail with \"File exists\"; unreachable in current images since /i2pd_certificates is baked into the image layer, but it keeps the guard exact for future images that may move the certificates.)\n- A user-provided $DATA_DIR/certificates directory (e.g. custom reseed/family certs, mentioned in #1996) is also left untouched.\n\n`ln -sfn` was considered but would re-point a symlink the user may have deliberately replaced, and would attempt to remove a user-provided directory.\n\n## Verification\n\nReproduced on the release-3.0.0.1 image (the entrypoint is byte-identical across 2.60.0, 3.0.0.1 and current openssl), then verified the fix with the real entrypoint across boots:\n\n| boot | before | after |\n|---|---|---|\n| 1 (fresh volume) | symlink created | symlink created |\n| 2 (restart, writable rootfs) | Permission denied | clean, no stray link |\n| 3 (restart, read_only + /tmp tmpfs) | Read-only file system | clean |\n| user-provided certificates dir in volume | error | dir left untouched |\n| dangling certificates symlink in volume | File exists (with -e guard alone) | silent, link left as-is |\n\nIn every \"after\" case i2pd starts normally and /i2pd_certificates contains no stray self-link.\n\nFixes #1996"
+    },
+    {
      "number": 2729,
      "title": "[windows] fix build with mingw32, xp, and fix cyrillic names in paths",
      "is_pr": true,
-     "state": "open",
+     "state": "closed",
      "created_at": "2026-12-26T22:41:25Z",
-     "updated_at": "2026-12-27T20:50:37Z",
+     "updated_at": "2026-12-28T05:39:29Z",
      "user": "r4sas",
      "url": "https://github.com/PurpleI2P/i2pd/pull/2729",
      "body": ""
@@ -127,6 +149,72 @@
   },
   "XTLS/Xray-core": {
    "issues": [
+    {
+     "number": 7803,
+     "title": "[Feature] Tsubasa protocol support",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-28T11:12:32Z",
+     "updated_at": "2026-12-28T11:12:32Z",
+     "user": "sdhfsl",
+     "url": "https://github.com/XTLS/Xray-core/issues/7803",
+     "body": "## Request\n\nPlease consider adding Tsubasa protocol support to Xray-core, so a Tsubasa node can be used directly in Xray (inbound and outbound) like other protocols, instead of running a separate tunnel program next to Xray and bridging through SOCKS.\n\nTsubasa (https://github.com/AFK-in-RL/tsubasa, repository created 2026-12-12) is a UDP tunnel for lossy, reordering international links: FEC packet-loss recovery, multipath path selection, packet-size-drop probing, and a TCP streams mode. It has become quite popular in the proxy community in the last two weeks because it keeps throughput up on links where plain tunnels collapse under packet loss.\n\n## Why\n\nMany self-hosted nodes sit on cheap international routes with heavy evening packet loss. Reality/Hysteria2 work, but throughput collapses under loss. A native Tsubasa inbound/outbound would let the same Xray setup serve those links without a second management system.\n\n## Notes\n\n- I searched existing issues first; there is no Tsubasa request yet.\n- Upstream is PolyForm Noncommercial 1.0.0 (source-available, not OSI open source), so this would presumably need a clean-room implementation from the published protocol document rather than vendoring upstream code. A Mihomo outbound PR already exists (MetaCubeX/mihomo#3684) and takes that approach.\n- I understand Tsubasa is new, its handshake has had no outside review, and it is not primarily an anti-censorship protocol. If it is out of scope for Xray, please feel free to close this; I mainly wanted to ask whether it is being considered, and I am happy to help test if work starts.\n\n*(Drafted with AI assistance at my request; the request itself is mine.)*\n\nThanks for considering it.\n"
+    },
+    {
+     "number": 7802,
+     "title": "feat(finalmask): optional webrtc udp mask (rfc 7983 / stun + dtls 1.2 + srtp)",
+     "is_pr": false,
+     "state": "closed",
+     "created_at": "2026-12-28T09:27:25Z",
+     "updated_at": "2026-12-28T11:04:05Z",
+     "user": "nxvr443",
+     "url": "https://github.com/XTLS/Xray-core/issues/7802",
+     "body": "hi, i noticed transport/internet/finalmask.go already exposes the UDPMask interface (WrapPacketConnClient / WrapPacketConnServer) for hysteria2 udp obfuscation.\n\ni extracted the rfc 7983 webrtc framing layer from aetheria into a standalone go net.PacketConn wrapper:\nhttps://github.com/nxvr443/webrtc-obfs (v0.1.1)\n\nunlike salamander/gecko (which look like random bytes and only split long-header packets), this wraps traffic in authenticated stun gating (silently drops active probes), dtls 1.2 (vendored under internal/pion-dtls, no replace directive needed), and srtp aes-128-gcm carrying payloads as vp8/opus rtp with rtcp/twcc, plus vp8 splitting (>640b) for strict mobile carriers. verified working on vodafone italy 4g/5g and beeline ru 4g.\n\ndeps: pion/stun/v3, golang.org/x/crypto, stdlib.\nreference server: https://github.com/nxvr443/Aetheria\n3x-ui issue waiting on upstream core support: https://github.com/MHSanaei/3x-ui/issues/7887\n\nwould there be interest in adding this as a new udpmask type in finalmask? happy to open a small pr if it fits."
+    },
+    {
+     "number": 7700,
+     "title": "XDRIVE: Add shared SQL storage for PostgreSQL and MySQL",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-21T03:12:16Z",
+     "updated_at": "2026-12-28T05:31:57Z",
+     "user": "handgpt",
+     "url": "https://github.com/XTLS/Xray-core/pull/7700",
+     "body": "Related to #7696.\n\n## Changes\n\n- Use one `service: \"sql\"` backend. Set `sql.endpoint` to `postgres://host` or `mysql://host`; no separate `sql.driver` is needed. Keep the database name in `sql.name` and credentials in `secrets`.\n- Share prepared statements, connection pooling, bounded prefetch and batched deletes. Keep the existing WAL format.\n- Use stream security for SQL TLS (set `\"security\": \"tls\"`). Create the table on demand by default. No MySQL storage engine is hardcoded.\n\n## Wire clients\n\n- Replaced go-sql-driver/mysql and lib/pq with common/sqlwire. Only XDRIVE's operations are implemented. Go's database/sql still manages the pool.\n- Xray handles TLS. MySQL reads the greeting and sends SSLRequest before the TLS handshake. PostgreSQL uses direct TLS with ALPN postgresql (17+). No plaintext fallback.\n\n## Testing\n\n- MySQL TLS: 8.0.28, 8.0.32, 8.0.36, 8.0.40 and 8.0.44 with both caching_sha2_password and mysql_native_password, plus 8.4.0 with caching_sha2_password. All 11 combinations passed under the race detector, including a 16 MiB round trip (max_allowed_packet=64 MiB) and a separate bidirectional WAL check. The common/sqlwire race tests also passed.\n- The stock MySQL 5.7.44 image failed TLS negotiation with Go 1.27.5. The isolated loopback plaintext control passed. TLS defaults are unchanged.\n\n### Before replacing the external drivers\n\n- Verified SQL reads and writes over TLS on MySQL 8.0.46 and PostgreSQL 17.12 (direct TLS only, automatic ALPN `postgresql`). Checked dial address override, endpoint name, explicit `serverName` and certificate name mismatch rejection. The PostgreSQL client also rejected a TLS server that did not negotiate ALPN.\n\n### Earlier integration tests\n\n- PostgreSQL 16.16 and MySQL 8.4.7: verified automatic table creation, operation after revoking CREATE, and rejection of untrusted certificates.\n- Tested XHTTP with either uploads or downloads routed through SQL on one Linux host. All 12 transfers (3 × 4 MiB per direction per database) passed SHA-256 verification.\n- XDRIVE package tests and targeted configuration tests passed.\n\n### Earlier MySQL tuning (8.0.46)\n\nWith 20 ms added RTT, prefetching 8 segments with a 4 MiB budget reduced median time to list and read 8 × 512 KiB from 127.8 to 25.7 ms. Batching up to 8 deletes reduced 128 DELETE statements to 66, with cleanup taking 472 instead of 432 ms.\n\n## AI disclosure\n\n- Implementation: GPT-6.3 Astra; package move and follow-up: OpenAI Codex (GPT-5)\n- Code review: Gemini Neon\n\nI proposed the use case, directed the architecture and implementation,\nand reviewed the code logic, but have not reviewed every line individually.\n\nThe code was AI-generated, and testing was performed with AI assistance.\nI am responsible for the contribution and will respond to review feedback."
+    },
+    {
+     "number": 6103,
+     "title": "TLS : tls spoofing",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-05-09T16:20:08Z",
+     "updated_at": "2026-12-28T04:20:01Z",
+     "user": "codewithtamim",
+     "url": "https://github.com/XTLS/Xray-core/pull/6103",
+     "body": "fix #5964\r\n\r\n### RawPacket aka TLS Spoofing\r\n\r\nSo first lets talk about the idea,\r\n\r\nwhen you connect to a xray server, the censors can see your TLS ClientHello, read the SNI, and figure out what you are doing and block :)\r\n\r\nThe RawPacket aka TLS spoofing fixes that by injecting a fake TLS ClientHello before the real one Hits.\r\n\r\n\r\nThe fake one carries like a decoy domain (ex. baidu.com) and then the real one carries your actual destination (ex. www.example.com).\r\n\r\nA sensor that captures the first packet sees baidu.com and think that you are just browsing, and everything is okay with that, but in reality your connection goes through :)\r\n\r\n\r\nIt can be configured in the `finalmask.tcp` okay? and its only for client side.\r\n\r\n\r\n### How everything works\r\n\r\n\r\nWhen Xray dials a TCP connection and the first `Write()` happens (which also triggers the real TLS handshake) , our Raw Packet setup does the following.\r\n\r\n1.builds a fake Tls ClientHello with whatever SNI you want or you have option to provide the raw bytes (b64).\r\n\r\n2.Then we. wrap it in a raw TCP/ip packet.\r\n\r\n3.Then deliberately we corrupt the TCP header using whatever method is selected okay?\r\n\r\n4. Then we shoot it out via a raw socket\r\n\r\n5. Then immediately let the real `Write()` go through normally\r\n\r\n\r\nIn short : two packets arrive at the server back to back and the fake one gets dropped by the servers TCP stack because of the corruption and then the real handshake proceeds like nothing happened.\r\n\r\n\r\n### Config Example\r\n\r\n```json\r\n{\r\n  \"streamSettings\": {\r\n    \"finalmask\": {\r\n      \"tcp\": [\r\n        {\r\n          \"type\": \"rawpacket\",\r\n          \"settings\": {\r\n            \"sni\": \"baidu.com\",\r\n            \"payload\": \"\",\r\n            \"method\": \"wrong-sequence\",\r\n            \"ttl\": 3,\r\n            \"count\": 1\r\n          }\r\n        }\r\n      ]\r\n    }\r\n  }\r\n}\r\n```\r\n\r\n\r\n### Available Fields\r\n\r\n`sni` : The domain to put in the fake ClientHello. If you set this, it will auto generate a valid TLS ClientHello for you automatically. If you set `payload` and `sni` same time , sni wins here.\r\n\r\n```\r\n\"sni\": \"baidu.com\"\r\n```\r\n\r\n`payload` : If you don't want an auto gnrated ClientHello, then just encode your raw bytes that you want into base64 and put them here. I have added an option to do it from command line also. Do like this \r\n\r\n```\r\n xray tls fake-hello google.com\r\n ```\r\n\r\nIt will out the thing and then just copy paste.\r\n\r\n\r\nNote : If `sni` and payload are empty or not set , the raw packet does nothing and the connection goes through normally.\r\n\r\n\r\n`method` : It defines how we corrupt the fake packet so the server drops it.\r\n\r\n`wrong-sequence` : It duplicates the sequence number (looks like a retransmission so server drops it)\r\n\r\nSo we grab the kernels `snd_nxt` ( the next sequence number the kernel expects to send), then subtract the length of the fake payload and then use that as the sequence number of the injected packet. The results then is a duplicate of the. last segment, so the receivers TCP stack sees it as a retransmit at best, or like out of window at worst and then drops it.\r\n\r\n\r\n`wrong-checksum`: It flips all the bits in the TCP checksum (so server sees a bad checksum and drops it)\r\n\r\nWe build the packet with a correct checksum and then flip every bit(^0xFFFF). The receiver then validates the checksum and its wrong, so the packet goes in trash.\r\n\r\n`wrong-ack`: It sets ACK number way outside the receive window (so server sends dup ACK then drops it)\r\n\r\nIt sets the ACK number to `rcv_nxt - window/2` and that's way outside of the receivers window, and the kernel responds with a dup ACK containing the correct sequence number, then drops it.\r\n\r\n`wrong-md5` : This adds a fake TCP MD5 signature option and server without MD5 drops it\r\n\r\nHere we append a TCP option with kind=19 and length=18 to the TCP header. The kind 19 is the MD5 signature option (RFC 2385), if the receiver doesn't use TCP MD5 (which is basically everything except some BGP routers), it sees an unknown option"
+    },
+    {
+     "number": 7778,
+     "title": "geodata: Fix panic and wrong results in HeuristicMultiIPMatcher.FilterIPs",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-26T09:52:02Z",
+     "updated_at": "2026-12-28T01:09:55Z",
+     "user": "NikanZeyaei",
+     "url": "https://github.com/XTLS/Xray-core/pull/7778",
+     "body": "Fixes #7776\n\n`FilterIPs` kept two copies of the IPs and removed a match only from the copy that the matcher used. An IP could be counted twice (panic), or be returned as matched and unmatched at once.\n\nNow each IP is tested once against the matchers and goes to exactly one list, in the order of the input. `ipBucketViews` is no longer needed and is removed.\n\nVerification: the new test panics without the change and passes with it. `go test -race ./common/geodata/...`, `go test ./app/dns/... ./app/router/...` pass. With the config from the issue, v26.12.22 exits and the patched build loads the page.\n\nThe code was written with AI assistance (Claude Code). I reviewed every line and will respond to the review.\n"
+    },
+    {
+     "number": 7657,
+     "title": "Geosite",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-15T11:38:31Z",
+     "updated_at": "2026-12-28T01:08:50Z",
+     "user": "Fangliding",
+     "url": "https://github.com/XTLS/Xray-core/pull/7657",
+     "body": "流式构建优化占用\r\n构建完后扔进mmap 满足了rprx之前的理想"
+    },
     {
      "number": 7790,
      "title": "Routing: Add `userLevel` (uint16 like `port` and `vlessRoute`); Remove useless interfaces as well",
@@ -205,17 +293,6 @@
      "body": "Fix #7781 \n\nSince 26.12.22 the original dest is captured on the raw socket, so on Android SO_ORIGINAL_DST succeeds for ordinary loopback connections and returns the listener own address. dokodemo then skips the SNI override. Treat that case as not redirected.\n\nTested on Android."
     },
     {
-     "number": 7778,
-     "title": "geodata: Fix panic and wrong results in HeuristicMultiIPMatcher.FilterIPs",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-26T09:52:02Z",
-     "updated_at": "2026-12-27T23:26:41Z",
-     "user": "NikanZeyaei",
-     "url": "https://github.com/XTLS/Xray-core/pull/7778",
-     "body": "Fixes #7776\n\n`FilterIPs` kept two copies of the IPs and removed a match only from the copy that the matcher used. An IP could be counted twice (panic), or be returned as matched and unmatched at once.\n\nNow each IP is tested once against the matchers and goes to exactly one list, in the order of the input. `ipBucketViews` is no longer needed and is removed.\n\nVerification: the new test panics without the change and passes with it. `go test -race ./common/geodata/...`, `go test ./app/dns/... ./app/router/...` pass. With the config from the issue, v26.12.22 exits and the patched build loads the page.\n\nThe code was written with AI assistance (Claude Code). I reviewed every line and will respond to the review.\n"
-    },
-    {
      "number": 7795,
      "title": "fix: #7711 duration support numeric value",
      "is_pr": true,
@@ -282,17 +359,6 @@
      "body": "主要目标： https://github.com/XTLS/Xray-core/pull/7599#issuecomment-7528895829\r\n\r\n目前使用的是 outbound 的目标地址、端口、用户信息和代理认证信息同级的设计，彻底移除 ServerSpec\r\n\r\n限于年代久远和应用太多，相关旧设计可能会留坑而没被发现迁移，如果有问题直接修改即可\r\n\r\n~~后续重构建议将 inbound 和 outbound 部分相关内容分开设计~~\r\n\r\n其它次要目标：\r\n- 迁移部分不强制使用特定协议进行测试的测试到 VLESS\r\n- 清理顺路发现的不再使用的旧 pb\r\n- 统一 level/userLevel 为 uint32\r\n- HTTP 和 SOCKS 出站现在可以单独设置 level/userLevel 而不会出现额外附加认证信息的问题\r\n- Hysteria、MASQUE 和 ss2022 出站现在可以设置 level/userLevel ~~不确定能不能用~~\r\n"
     },
     {
-     "number": 7700,
-     "title": "XDRIVE: Add shared SQL storage for PostgreSQL and MySQL",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-21T03:12:16Z",
-     "updated_at": "2026-12-27T23:17:34Z",
-     "user": "handgpt",
-     "url": "https://github.com/XTLS/Xray-core/pull/7700",
-     "body": "Related to #7696.\n\n## Changes\n\n- Use one `service: \"sql\"` backend. Set `sql.endpoint` to `postgres://host` or `mysql://host`; no separate `sql.driver` is needed. Keep the database name in `sql.name` and credentials in `secrets`.\n- Share prepared statements, connection pooling, bounded prefetch and batched deletes. Keep the existing WAL format.\n- Use stream security for SQL TLS (set `\"security\": \"tls\"`). Create the table on demand by default. No MySQL storage engine is hardcoded.\n\n## Wire clients\n\n- Replaced go-sql-driver/mysql and lib/pq with internal/sqlwire. Only XDRIVE's operations are implemented. Go's database/sql still manages the pool.\n- Xray handles TLS. MySQL reads the greeting and sends SSLRequest before the TLS handshake. PostgreSQL uses direct TLS with ALPN postgresql (17+). No plaintext fallback.\n\n## Testing\n\n- MySQL TLS: 8.0.28, 8.0.32, 8.0.36, 8.0.40 and 8.0.44 with both caching_sha2_password and mysql_native_password, plus 8.4.0 with caching_sha2_password. All 11 combinations passed under the race detector, including a 16 MiB round trip (max_allowed_packet=64 MiB) and a separate bidirectional WAL check. The internal/sqlwire race tests also passed.\n- The stock MySQL 5.7.44 image failed TLS negotiation with Go 1.27.5. The isolated loopback plaintext control passed. TLS defaults are unchanged.\n\n### Before replacing the external drivers\n\n- Verified SQL reads and writes over TLS on MySQL 8.0.46 and PostgreSQL 17.12 (direct TLS only, automatic ALPN `postgresql`). Checked dial address override, endpoint name, explicit `serverName` and certificate name mismatch rejection. The PostgreSQL client also rejected a TLS server that did not negotiate ALPN.\n\n### Earlier integration tests\n\n- PostgreSQL 16.16 and MySQL 8.4.7: verified automatic table creation, operation after revoking CREATE, and rejection of untrusted certificates.\n- Tested XHTTP with either uploads or downloads routed through SQL on one Linux host. All 12 transfers (3 × 4 MiB per direction per database) passed SHA-256 verification.\n- XDRIVE package tests and targeted configuration tests passed.\n\n### Earlier MySQL tuning (8.0.46)\n\nWith 20 ms added RTT, prefetching 8 segments with a 4 MiB budget reduced median time to list and read 8 × 512 KiB from 127.8 to 25.7 ms. Batching up to 8 deletes reduced 128 DELETE statements to 66, with cleanup taking 472 instead of 432 ms.\n\n## AI disclosure\n\n- Implementation: GPT-6.3 Astra\n- Code review: Gemini Neon\n\nI proposed the use case, directed the architecture and implementation,\nand reviewed the code logic, but have not reviewed every line individually.\n\nThe code was AI-generated, and testing was performed with AI assistance.\nI am responsible for the contribution and will respond to review feedback."
-    },
-    {
      "number": 7693,
      "title": "VLESS Encryption: Send a request again when the server refuses its 0-RTT ticket",
      "is_pr": true,
@@ -324,17 +390,6 @@
      "user": "earmark-halt",
      "url": "https://github.com/XTLS/Xray-core/pull/7666",
      "body": "Fixes #7622\n\n`burstObservatory` returned zero timestamps on every read. When every probe failed, `/debug/vars` also omitted both `alive` and `delay`. A consumer polling the endpoint could not tell whether a new probe had run.\n\nRecord `last_try_time` when a sample arrives and `last_seen_time` only on success. Both use Unix seconds, as in the plain observer. The last success stays available after it leaves the RTT window. Reading the status never advances either timestamp.\n\nCompute each outbound's statistics once. When every sample in a nonempty window failed, report the plain observer's failure delay (`99999999`), a reason and an explicit `\"alive\": false` in the metrics JSON. An expired window does not count as a new failure. Balancer selection and the protobuf schema stay unchanged.\n\n### Verification\n\n- Both regression tests fail on `b813aa5f` with the tests applied and pass with this patch. On macOS, both passed 20 times with `-race`.\n- Checked `/debug/vars` before and after the patch with a loopback HTTP 204 server, a `freedom` outbound and a `blackhole` outbound. Compared with the plain observer.\n- The local macOS suite passed with `-p 4 -parallel 2 -skip '^TestECHDial$'`. The observatory, metrics and router packages also passed with `-race`.\n\n### VMess test follow-up\n\n[18ab2839](https://github.com/XTLS/Xray-core/pull/7666/commits/18ab28397fb133dfcc5274a7112d950d257781af) addresses the [Ubuntu failure](https://github.com/XTLS/Xray-core/actions/runs/49808207170/job/153458047402) in a separate test-only commit. `TestVMessGCMMux` could start the next batch while the mux client was still releasing the previous streams. With four slots in use, a second carrier could open. The test now calls `CloseWrite` and waits for EOF after each echo exchange. It keeps the four-stream limit and the single-carrier assertion.\n\nOn Ubuntu amd64, the original test failed once in 250 runs and the updated test passed all 250 against the same Xray binary. With a temporary 5 ms delay before releasing a stream, the original failed 15/15 and the updated test passed 40/40. The delay is only in the diagnostic build.\n\n[Tests](https://github.com/XTLS/Xray-core/actions/runs/49810465182) · [Builds](https://github.com/XTLS/Xray-core/actions/runs/49810465181)"
-    },
-    {
-     "number": 7657,
-     "title": "Geosite",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-15T11:38:31Z",
-     "updated_at": "2026-12-27T23:17:34Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7657",
-     "body": "流式构建优化占用\r\n构建完后扔进mmap 满足了rprx之前的理想"
     },
     {
      "number": 7646,
@@ -599,17 +654,6 @@
      "user": "M03ED",
      "url": "https://github.com/XTLS/Xray-core/pull/6164",
      "body": "This change prevents Xray from waiting indefinitely during graceful shutdown after receiving SIGTERM or interrupt.\r\n\r\nPreviously, shutdown depended on the deferred server.Close() call returning. If any feature Close() path blocked, the process could stay alive while listeners or active connections continued operating. This made stale Xray processes difficult to detect, especially when another process could bind the same port.\r\n\r\nNow Xray runs server.Close() explicitly after receiving a termination signal and waits up to 10 seconds. If shutdown does not complete in time, the process exits with code 1 so supervisors can treat it as a failed shutdown and avoid leaving a functional stale process behind.\r\n\r\nThis issue was most visible on mobile clients. Some apps, such as Telegram proxy-style traffic, may continue using an already-established path even when the VPN/client UI appears disabled. If the old Xray process remains alive during a stuck shutdown, those connections can continue transferring traffic and updating usage counters, making the node look stopped from the client side while traffic is still flowing server-side.\r\n\r\n"
-    },
-    {
-     "number": 6103,
-     "title": "TLS : tls spoofing",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-05-09T16:20:08Z",
-     "updated_at": "2026-12-27T23:17:34Z",
-     "user": "codewithtamim",
-     "url": "https://github.com/XTLS/Xray-core/pull/6103",
-     "body": "fix #5964\r\n\r\n### RawPacket aka TLS Spoofing\r\n\r\nSo first lets talk about the idea,\r\n\r\nwhen you connect to a xray server, the censors can see your TLS ClientHello, read the SNI, and figure out what you are doing and block :)\r\n\r\nThe RawPacket aka TLS spoofing fixes that by injecting a fake TLS ClientHello before the real one Hits.\r\n\r\n\r\nThe fake one carries like a decoy domain (ex. baidu.com) and then the real one carries your actual destination (ex. www.example.com).\r\n\r\nA sensor that captures the first packet sees baidu.com and think that you are just browsing, and everything is okay with that, but in reality your connection goes through :)\r\n\r\n\r\nIt can be configured in the `finalmask.tcp` okay? and its only for client side.\r\n\r\n\r\n### How everything works\r\n\r\n\r\nWhen Xray dials a TCP connection and the first `Write()` happens (which also triggers the real TLS handshake) , our Raw Packet setup does the following.\r\n\r\n1.builds a fake Tls ClientHello with whatever SNI you want or you have option to provide the raw bytes (b64).\r\n\r\n2.Then we. wrap it in a raw TCP/ip packet.\r\n\r\n3.Then deliberately we corrupt the TCP header using whatever method is selected okay?\r\n\r\n4. Then we shoot it out via a raw socket\r\n\r\n5. Then immediately let the real `Write()` go through normally\r\n\r\n\r\nIn short : two packets arrive at the server back to back and the fake one gets dropped by the servers TCP stack because of the corruption and then the real handshake proceeds like nothing happened.\r\n\r\n\r\n### Config Example\r\n\r\n```json\r\n{\r\n  \"streamSettings\": {\r\n    \"finalmask\": {\r\n      \"tcp\": [\r\n        {\r\n          \"type\": \"rawpacket\",\r\n          \"settings\": {\r\n            \"sni\": \"baidu.com\",\r\n            \"payload\": \"\",\r\n            \"method\": \"wrong-sequence\",\r\n            \"ttl\": 3,\r\n            \"count\": 1\r\n          }\r\n        }\r\n      ]\r\n    }\r\n  }\r\n}\r\n```\r\n\r\n\r\n### Available Fields\r\n\r\n`sni` : The domain to put in the fake ClientHello. If you set this, it will auto generate a valid TLS ClientHello for you automatically. If you set `payload` and `sni` same time , sni wins here.\r\n\r\n```\r\n\"sni\": \"baidu.com\"\r\n```\r\n\r\n`payload` : If you don't want an auto gnrated ClientHello, then just encode your raw bytes that you want into base64 and put them here. I have added an option to do it from command line also. Do like this \r\n\r\n```\r\n xray tls fake-hello google.com\r\n ```\r\n\r\nIt will out the thing and then just copy paste.\r\n\r\n\r\nNote : If `sni` and payload are empty or not set , the raw packet does nothing and the connection goes through normally.\r\n\r\n\r\n`method` : It defines how we corrupt the fake packet so the server drops it.\r\n\r\n`wrong-sequence` : It duplicates the sequence number (looks like a retransmission so server drops it)\r\n\r\nSo we grab the kernels `snd_nxt` ( the next sequence number the kernel expects to send), then subtract the length of the fake payload and then use that as the sequence number of the injected packet. The results then is a duplicate of the. last segment, so the receivers TCP stack sees it as a retransmit at best, or like out of window at worst and then drops it.\r\n\r\n\r\n`wrong-checksum`: It flips all the bits in the TCP checksum (so server sees a bad checksum and drops it)\r\n\r\nWe build the packet with a correct checksum and then flip every bit(^0xFFFF). The receiver then validates the checksum and its wrong, so the packet goes in trash.\r\n\r\n`wrong-ack`: It sets ACK number way outside the receive window (so server sends dup ACK then drops it)\r\n\r\nIt sets the ACK number to `rcv_nxt - window/2` and that's way outside of the receivers window, and the kernel responds with a dup ACK containing the correct sequence number, then drops it.\r\n\r\n`wrong-md5` : This adds a fake TCP MD5 signature option and server without MD5 drops it\r\n\r\nHere we append a TCP option with kind=19 and length=18 to the TCP header. The kind 19 is the MD5 signature option (RFC 2385), if the receiver doesn't use TCP MD5 (which is basically everything except some BGP routers), it sees an unknown option"
     },
     {
      "number": 6050,
@@ -1105,86 +1149,54 @@
      "user": "Cr0me1ve",
      "url": "https://github.com/XTLS/Xray-core/issues/7771",
      "body": "## Use case\n\nAn operator wants to keep an existing XHTTP client configuration working while rolling out a new transport profile. Both profiles should use the existing inbound, listener, TLS settings, and user configuration. For example, an existing packet-up path could coexist with a second path using stream-up so clients can migrate individually.\n\n## Proposed scope\n\n- Allow an XHTTP inbound to configure additional transport profiles on distinct URL paths.\n- Route each request to a profile at a path-segment boundary. Validate ambiguous or duplicate paths at configuration load and define deterministic precedence for nested paths.\n- Keep XHTTP session state separate for each profile. Pass all profiles to the same inbound handler for authentication and routing.\n- Keep listener-wide settings on the listener and document which XHTTP options can differ by profile.\n\nA configuration with a single XHTTP profile keeps its current behavior. Existing clients can keep their URLs and settings. The implementation would be tested with both profiles active over the same listener, including interleaved requests and identical session IDs on distinct profiles.\n\nWould the maintainers accept this scope? Feedback on the configuration shape and path precedence would help before preparing a PR.\n"
-    },
-    {
-     "number": 7764,
-     "title": "XHTTP packet-up: a slow destination makes the server run out of memory during one upload",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-12-24T22:43:02Z",
-     "updated_at": "2026-12-26T11:24:48Z",
-     "user": "xqs233",
-     "url": "https://github.com/XTLS/Xray-core/issues/7764",
-     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nIn `packet-up`, one ordinary upload to a destination that reads slowly fills the memory of both the server and the client. With default settings, a server limited to 512 MB was killed after 16 seconds.\n\nThe client sends the next POST without waiting for responses. The server reads the whole body before it waits for a free place in the queue, so `scMaxBufferedPosts` does not limit how much is in memory.\n\nXray v26.12.22, Linux amd64, HTTP/2 on loopback, the destination does not read:\n\n| Time | Server RSS | Client RSS |\n|---|---|---|\n| 3 s | 124 MB | 98 MB |\n| 10 s | 350 MB | 327 MB |\n| 15 s | 511 MB | 492 MB |\n| 16 s | killed (out of memory) | 512 MB |\n\nRelated: #4100, #7568.\n\n### Reproduction Method\n\n1. Start the server and the client with the configs below.\n2. Start a destination that accepts a connection and does not read:\n   ```\n   python3 -c \"import socket,time; s=socket.create_server(('127.0.0.1',19000)); c=s.accept(); time.sleep(600)\"\n   ```\n3. Upload through the client:\n   ```\n   curl --socks5 127.0.0.1:11080 -T /dev/zero http://127.0.0.1:19000/\n   ```\n\n### Client config\n\n<details><pre><code>\n{\n  \"log\": {\n    \"loglevel\": \"debug\",\n    \"dnsLog\": true\n  },\n  \"inbounds\": [\n    {\n      \"listen\": \"127.0.0.1\",\n      \"port\": 11080,\n      \"protocol\": \"socks\"\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"protocol\": \"vless\",\n      \"settings\": {\n        \"address\": \"127.0.0.1\",\n        \"port\": 18443,\n        \"id\": \"5056a429-1363-496e-b59f-00e20113ad88\",\n        \"encryption\": \"none\"\n      },\n      \"streamSettings\": {\n        \"network\": \"xhttp\",\n        \"security\": \"tls\",\n        \"tlsSettings\": {\n          \"pinnedPeerCertSha256\": \"eb09b1a658e40d65d548158e7e30e461acfdc9d8387dad85f7a8369f4261617e\"\n        }\n      }\n    }\n  ]\n}\n</code></pre></details>\n\n### Server config\n\n<details><pre><code>\n{\n  \"log\": {\n    \"loglevel\": \"debug\",\n    \"dnsLog\": true\n  },\n  \"inbounds\": [\n    {\n      \"listen\": \"127.0.0.1\",\n      \"port\": 18443,\n      \"protocol\": \"vless\",\n      \"settings\": {\n        \"clients\": [\n          {\n            \"id\": \"5056a429-1363-496e-b59f-00e20113ad88\"\n          }\n        ],\n        \"decryption\": \"none\"\n      },\n      \"streamSettings\": {\n        \"network\": \"xhttp\",\n        \"security\": \"tls\",\n        \"tlsSettings\": {\n          \"certificates\": [\n            {\n              \"certificate\": [\n                \"-----BEGIN CERTIFICATE-----\",\n                \"MIIBljCCAT2gAwIBAgIQU+Mt+Fabatb0/5DZtoTQkjAKBggqhkjOPQQDAjAmMREw\",\n                \"DwYDVQQKEwhYcmF5IEluYzERMA8GA1UEAxMIWHJheSBJbmMwHhcNMjYxMjI0MjE0\",\n                \"MDA2WhcNMjcwMzI0MjI0MDA2WjAmMREwDwYDVQQKEwhYcmF5IEluYzERMA8GA1UE\",\n                \"AxMIWHJheSBJbmMwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQmItVpNct/Skxl\",\n                \"DPN4W2yjbeYKQl6qP0JD/25TZBhXUkNAvuNB5LBHlpa4TF1qjA7PvDrtqyMJMrFK\",\n                \"rpx5Ugw4o00wSzAOBgNVHQ8BAf8EBAMCBaAwEwYDVR0lBAwwCgYIKwYBBQUHAwEw\",\n                \"DAYDVR0TAQH/BAIwADAWBgNVHREEDzANggtleGFtcGxlLmNvbTAKBggqhkjOPQQD\",\n                \"AgNHADBEAiBDMbeLpA0UU1bjKwEdtrsqBwCbcBgiR+fttrqSL4xUlAIgUp2mvZn4\",\n                \"Z1eMLUJS/bT1eiGVKa1z6nzG3tc8WCrgb6A=\",\n                \"-----END CERTIFICATE-----\"\n              ],\n              \"key\": [\n                \"-----BEGIN RSA PRIVATE KEY-----\",\n                \"MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgFEswkV4PILRM7yT5\",\n                \"bbwz8Wnx/Ch27jY7qCuPVb73uQKhRANCAAQmItVpNct/SkxlDPN4W2yjbeYKQl6q\",\n                \"P0J"
-    },
-    {
-     "number": 7774,
-     "title": "XHTTP server: Bound concurrent packet upload buffering",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-26T06:53:14Z",
-     "updated_at": "2026-12-26T11:24:44Z",
-     "user": "Cr0me1ve",
-     "url": "https://github.com/XTLS/Xray-core/pull/7774",
-     "body": "## Problem\n\nRefs #7764. In packet-up mode, the server decodes each request before the upload queue can apply backpressure. A slow destination can leave more decoded payloads waiting in request handlers than the queue's configured capacity accounts for.\n\n## Change\n\nReserve a per-session slot before reading or decoding a packet upload and hold it through enqueueing. Use the existing buffered-post count as the reservation limit, with a minimum of one slot. A waiting request returns on cancellation or queue closure, and canceled requests also stop waiting to enqueue.\n\nThe reservation bounds concurrent payload preparation and enqueueing per session. The channel and reorder buffer continue to account for packets after enqueueing.\n\n## Verification\n\n- `go test -race -count=1 ./transport/internet/splithttp ./infra/conf`\n- `go test -race -count=100 -run '^TestUploadQueueReservePacket' ./transport/internet/splithttp`\n\nThe new queue tests check capacity handoff, normal reads, cancellation, and closure. They exercise queue behavior directly. The full memory profile from #7764 was outside this verification.\n\nAdapted from a downstream implementation with AI assistance from OpenAI Codex (GPT-6 and GPT-6 Luna). I reviewed the diff and verified the result.\n"
-    },
-    {
-     "number": 7773,
-     "title": "Proposal: Drain a live XHTTP inbound without interrupting active sessions",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-12-26T06:49:43Z",
-     "updated_at": "2026-12-26T11:18:24Z",
-     "user": "Cr0me1ve",
-     "url": "https://github.com/XTLS/Xray-core/issues/7773",
-     "body": "## Use case\n\nOperators need to take an XHTTP entry point out of service for maintenance or a staged change while existing tunnels finish. In split modes, an active tunnel still needs new HTTP requests for its uplink during that transition.\n\n## Proposed scope\n\n- Allow a running XHTTP inbound to transition from accepting new sessions to draining, and back, without relistening. If the inbound supports multiple XHTTP profiles, the same control could be scoped to a profile.\n- During drain, reject new logical sessions and continue serving requests associated with sessions admitted before the transition.\n- Use an explicit runtime control and expose whether the entry still has active sessions, so an operator can decide when to remove it.\n- Keep single-profile configurations and clients compatible. Verify that a legitimate active tunnel continues transferring data during drain and that new sessions can connect after admission reopens.\n\nThis is scoped to changing XHTTP admission on a live listener. Live replacement of TLS, ports, users, routing, and the full inbound configuration is outside this proposal.\n\nWould the maintainers prefer an existing management API for this control, or another interface?\n\nThe shared-profile proposal is tracked in #7771.\n"
-    },
-    {
-     "number": 7777,
-     "title": "XHTTP client: Long packet-up uploads fail with \"context canceled\" after the second XMUX switch (since v26.12.22)",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-12-26T09:49:37Z",
-     "updated_at": "2026-12-26T11:17:49Z",
-     "user": "NikanZeyaei",
-     "url": "https://github.com/XTLS/Xray-core/issues/7777",
-     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nWith the default XMUX settings, a long upload in `packet-up` mode fails after about 40 seconds:\n\n```\nXMUX: removing xmuxClient, IsClosed() = false, Running = 0, ...\nfailed to send upload > Post \"https://example.com/xhttp/.../1337\": context canceled\n```\n\nThe same upload (about 100 KB/s, 100 ms RTT, HTTP/2):\n\n| Version | Result |\n|---|---|\n| v26.11.9 | still running after 75 s |\n| v26.12.22 | fails after 40 s (40.9 s and 39.9 s in two runs) |\n| v26.12.22 with the fix below | still running after 75 s |\n\n**Cause**\n\n1. When `hMaxRequestTimes` (600-900 by default) or `hMaxReusableSecs` runs out, the upload loop [takes another XmuxClient](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/transport/internet/splithttp/dialer.go#L530-L533), but does not call `AddRunning()` on it.\n2. When that second client runs out as well, it has `Running = 0`, so [`maybeClose()`](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/transport/internet/splithttp/mux.go#L37-L42) closes it at once.\n3. Since #7582, `Close()` [cancels the context](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/transport/internet/splithttp/client.go#L201-L211) of all POSTs that are still waiting for a response. They fail, and the connection is closed.\n\nSo the first change of client is fine, and the second one ends the connection.\n\nThere is a related race in `Dial`: `AddRunning()` is called after the lock of the dialer has been released, so another dial can retire and close the client that has just been picked. With `cMaxReuseTimes: 1` and bursts of 40 dials, 120 of 1000 connections failed in my test, and none with the fix.\n\n**Proposed fix**\n\nI have a fix ready with regression tests for both cases, and can open a PR if you want it. It works like this:\n\n- `XmuxClient` gets a second counter, `refs`, for everything that still needs the client: connections, upload loops, and POSTs in flight. A retired client is closed when `refs` reaches 0.\n- `Running` keeps its meaning for `maxConcurrency`.\n- The client is counted before the dialer is unlocked, which removes the race.\n- The upload loop takes a reference on the new client before it releases the old one, and each POST holds one until it has finished.\n\nOne trade-off: a POST that never gets a response keeps its retired client open until the HTTP/2 ping or the QUIC idle timeout closes the connection.\n\nI saw in #7607 that `DoneRunning` tracking may not always be exact, and in #7765 that packet-up will be reworked. If you prefer to solve this as part of that, or in a simpler way, that is fine with me.\n\n<details><summary>Diff without the tests (2 files)</summary>\n\n```diff\ndiff --git a/transport/internet/splithttp/dialer.go b/transport/internet/splithttp/dialer.go\nindex bc26d092..0a68bd39 100644\n--- a/transport/internet/splithttp/dialer.go\n+++ b/transport/internet/splithttp/dialer.go\n@@ -69,7 +69,8 @@ func (d *dialer) Close() error {\n \treturn nil\n }\n \n-func (d *dialer) getHTTPClient(ctx context.Context, dest net.Destination, streamSettings *internet.MemoryStreamConfig) (DialerClient, *XmuxClient, error) {\n+// The returned XmuxClient (if any) is already counted, the caller has to call DoneRunning, or releaseRef if uploadOnly.\n+func (d *dialer) getHTTPClient(ctx context.Context, dest net.Destination, streamSettings *internet.MemoryStreamConfig, uploadOnly bool) (DialerClient, *"
-    },
-    {
-     "number": 7779,
-     "title": "Feature proposal: standardize per-outbound observatory metrics (`xray.observatory.metrics.v1`) and optional opt-in export",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-12-26T10:44:37Z",
-     "updated_at": "2026-12-26T10:59:31Z",
-     "user": "RND332",
-     "url": "https://github.com/XTLS/Xray-core/issues/7779",
-     "body": "## Summary\n\nXray already measures per-outbound availability and latency with `observatory` / `burstObservatory`, but the result is only a local implementation detail (`/debug/vars`, `ObservatoryService`). There is no stable, documented snapshot contract that different clients, panels and operators can exchange, and no built-in way to deliver that snapshot from a client behind NAT to an operator's collector.\n\nI propose a small, versioned, privacy-preserving **observatory metrics contract** and an **optional, opt-in push exporter**:\n\n1. `xray.observatory.metrics.v1` — a deterministic JSON snapshot per outbound: `alive`, `delay_ms`, `last_try_time`, `last_seen_time`, health-ping window, and a normalized error class.\n2. Optional `observatory.metrics.pushUrl` — an operator-configured HTTPS endpoint that receives the snapshot periodically. Disabled by default, no hard-coded destination, no user or traffic data.\n\nI am opening this issue before writing code, as required by `CONTRIBUTING.md`.\n\n## Why this is needed\n\n### 1. DPI behavior differs across operators and regions\n\nIn active-DPI networks operators run different filtering stacks and policies, and those policies change over time. In Russia, field reports describe provider- and city/region-dependent failures: a VLESS/REALITY/XHTTP configuration that works on one mobile operator or in one city can fail on another, and some episodes are IP-range blocks while others are selective protocol/SNI/transport filters.\n\nReferences (field evidence, not a controlled study):\n- r/VPN discussion, \"How Russia's internet censorship actually works in 2026\" — [providers/cities behave differently](https://www.reddit.com/r/VPN/comments/1tfpxdq/how_russias_internet_censorship_actually_works_in/)\n- r/VPN AKADO thread — [ISP-level VLESS/REALITY blocking](https://www.reddit.com/r/VPN/comments/1s44fhb/russian_isp_akado_moscow_blocking_all_vlesstunnel)\n- operator post about [selective mobile blocks \"only on some operators in some regions\"](https://t.me/uboostrussia/466)\n- Critical Infrastructure Lab, [TSPU and You (2026)](https://www.criticalinfralab.net/wp-content/uploads/2026/10/TSPU-and-You_WEB_2026-09.pdf)\n\nToday a VPN provider has to guess whether a failure is an IP block, a specific SNI/transport detection, a client misconfiguration, or simply the client switching to the other outbound via `leastPing`. Server-side logs only see connections that reach the server; they cannot see failed attempts before the server or the client's per-outbound state.\n\n### 2. Observability issues already tracked separately\n\n- [#6116](https://github.com/XTLS/Xray-core/issues/6116) (closed) asks for a Prometheus endpoint; maintainers say to scrape and convert the existing metrics/stats API externally.\n- [#5117](https://github.com/XTLS/Xray-core/issues/5117) (open) asks for local outbound status and manual selection; discussion is about local status, not remote telemetry.\n- [#7575](https://github.com/XTLS/Xray-core/issues/7575) (open) uses `ObservatoryService/GetOutboundStatus`; it is a local polling API.\n- [#7622](https://github.com/XTLS/Xray-core/issues/7622) / [PR #7666](https://github.com/XTLS/Xray-core/pull/7666) (open) show that `burstObservatory` currently publishes zero timestamps and can omit `alive`/`delay` for all-failed subjects.\n\nThe missing piece is not a new probe implementation; it is a **stable cross-client metrics contract** and a way to move it from the client to an operator's collector without every panel building a custom agent.\n\n## Proposal\n\n### Part 1 — snapshot contract `xray.observatory.metrics.v1`\n\nExample:\n\n```json\n{\n  \"schema\": \"xray.observatory.metrics.v1\",\n  \"generated_at\": 1798281600,\n  \"core_version\": \"26.10.31\",\n  \"observatory\": {\n    \"kind\": \"burst\",\n    \"interval_ms\": 30000,\n    \"sampling\": 3,\n    \"timeout_ms\": 5000,\n    \"probe_method\": \"HEAD\"\n  },\n  \"labels\": {\n    \"experiment\": \"xhttp-stream-up\",\n    \"profile\": \"provider-example\"\n  },\n  \"outbounds\": [\n    {\n      \"tag\": \"proxy-1\",\n      \"pr"
-    },
-    {
-     "number": 7770,
-     "title": "vless: add xtls-rprx-switch flow with PLUX UDP redundancy",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-26T02:23:49Z",
-     "updated_at": "2026-12-26T06:17:02Z",
-     "user": "n-yarvex",
-     "url": "https://github.com/XTLS/Xray-core/pull/7770",
-     "body": "## Use case\n\nVLESS Mux multiplexes TCP streams over one TLS connection, and XUDP multiplexes UDP flows. Both are efficient, but on a degraded path a single carrier loss or head-of-line stall affects every stream using it, and UDP-heavy traffic cannot recover isolated datagram loss without a retransmit round trip.\n\nThis change adds two opt-in mechanisms under the existing VLESS flow model:\n\n- `xtls-rprx-switch`: TCP streams start on the normal VLESS Mux layer and migrate to a dedicated VLESS TCP connection after a configurable byte/timer trigger. Padding remains the same Vision padding; no XTLS splice is used.\n- PLUX: XUDP datagrams are replicated over several existing XUDP carriers, with receiver-side deduplication, retry, bounded queues, and idle expiry. There are no per-flow TCP payload connections.\n\nThe flow is additive: existing VLESS flows and configurations keep their current behavior.\n\n## Design\n\n- VLESS flow constants `xtls-rprx-switch` and `xtls-rprx-switch-udp443`. `skip` is rejected for this flow; UDP/443 defaults to reject and the `-udp443` suffix allows it.\n- TCP starts on the existing Multiplex session. After `afterBytes` or `afterDelayMs`, the client sends a switch request; the server attaches the pending stream to a dedicated VLESS TCP connection using the switch token. Control frames (`SwitchRequest`, `SwitchAck`, `SwitchReady`, `SwitchCancel`) perform the handoff. In-flight data is queued up to `maxPendingBytes` and replayed in order.\n- `timeoutMs` bounds the handshake. With `fallback: true`, a failed migration falls back to Mux and replays queued data; with `fallback: false`, the stream closes instead of silently continuing on the slow carrier.\n- Switch sessions reuse the existing Vision reader/writer and padding path; direct splice is disabled for this flow because ordered handoff requires the managed stream path.\n- PLUX runs on top of XUDP carriers. Each datagram is sent over `connections` carriers, keyed by group and sequence number. The receiver deduplicates within `dedupWindow`; missed datagrams are retried on `retryIntervalMs`; groups expire after `idleTimeoutMs`. `queuePackets` and `maxPacketBytes` are exact limits, with bounded per-member and global server memory. Groups are bounded and isolated per authenticated user.\n- Configuration is materialized, defaulted, range-checked, and bounded on both client and server.\n\nExample VLESS outbound configuration:\n\n```json\n\"flow\": \"xtls-rprx-switch\",\n\"multiplex\": {\n  \"enabled\": true,\n  \"switch\": {\n    \"enabled\": true,\n    \"afterBytes\": 16384,\n    \"afterDelayMs\": 100,\n    \"timeoutMs\": 3000,\n    \"maxPendingBytes\": 262144,\n    \"fallback\": true\n  },\n  \"plux\": {\n    \"enabled\": true,\n    \"connections\": 2,\n    \"dedupWindow\": 64,\n    \"queuePackets\": 32,\n    \"idleTimeoutMs\": 60000,\n    \"retryIntervalMs\": 1000,\n    \"maxPacketBytes\": 8192\n  }\n}\n```\n\nFor `xtls-rprx-switch`, `switch` and `plux` are enabled by default; set `enabled: false` to disable either. All numeric fields default to the values above. For `xtls-rprx-switch`, Mux defaults are materialized as `maxInnerConns: 128`, `xudpMaxInnerConns: 128`, `maxReuseTimes: 1024`, `xudpMaxReuseTimes: 1024`.\n\n## Compatibility and limits\n\n- The flow requires support on both peers; an updated server accepts it only for users configured with this flow (or with an empty flow inheriting inbound flow). Other VLESS flows are untouched.\n- The switch path does not use XTLS direct copy/splice, so its padding and framing stay on the Vision managed path while preserving normal VLESS/TLS transport behavior.\n- Known limitation: on server-side target half-close, the switched link is currently closed because the local transports do not expose a uniform write-half-close interface. Normal request/response streams and full closes work, but half-closed TCP request/response patterns need a follow-up transport capability.\n\n## Verification\n\nUnit tests (final HEAD):\n\n```text\ngo test ./proxy/vless/... ./infra/conf ./common/protocol\nok  proxy/vless/en"
-    },
-    {
-     "number": 7769,
-     "title": "[Vision] Marker injection with malicious server-side TLS",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-12-25T14:01:49Z",
-     "updated_at": "2026-12-26T05:55:36Z",
-     "user": "Scevenate",
-     "url": "https://github.com/XTLS/Xray-core/issues/7769",
-     "body": "The closest I can find is #6794 , but it's not the same kind of attack described, so I still decided to open an issue about this.\n\nBecause vision cannot distinguish application TLS traffic, it acts as a raw forwarder after the TLS connection is established. If the user is connected to an gfw-affiliated website, like example.gov or something, the server may negotiate with the gfw ahead of time for a certain byte string pattern. When the connection is to be closed, the server may send this specific marker as TLS application data frame payload. This allows the gfw to identify vision proxy servers.\n\nIt requires a malicious server, which is a pretty strong threat model, so it's not a very big thing. But it is feasible for massive scale operation due to its very little overhead. Thanks.\n"
     }
    ],
    "comments": [
+    {
+     "id": 8148125243,
+     "issue": 7802,
+     "issue_title": "feat(finalmask): optional webrtc udp mask (rfc 7983 / stun + dtls 1.2 + srtp)",
+     "created_at": "2026-12-28T11:04:05Z",
+     "user": "nxvr443",
+     "url": "https://github.com/XTLS/Xray-core/issues/7802#issuecomment-8148125243",
+     "body": "> 不是已经有dtls伪造的mask了么\n\nthe existing header-dtls mask only prepends static fake dtls bytes. it doesnt do a real dtls 1.2 handshake, has no hmac-gated stun probe defense, no srtp aes-128-gcm with vp8/opus rtp + rtcp/twcc, and no >640b splitting for strict mobile carriers (where plain ~1250b quic initials get dropped).\n\nnote: v0.1.2 also rebased internal/pion-dtls onto v3.1.16."
+    },
+    {
+     "id": 8147953972,
+     "issue": 7802,
+     "issue_title": "feat(finalmask): optional webrtc udp mask (rfc 7983 / stun + dtls 1.2 + srtp)",
+     "created_at": "2026-12-28T10:57:11Z",
+     "user": "Fangliding",
+     "url": "https://github.com/XTLS/Xray-core/issues/7802#issuecomment-8147953972",
+     "body": "不是已经有dtls伪造的mask了么"
+    },
+    {
+     "id": 8140350642,
+     "issue": 7700,
+     "issue_title": "XDRIVE: Add shared SQL storage for PostgreSQL and MySQL",
+     "created_at": "2026-12-28T05:31:57Z",
+     "user": "handgpt",
+     "url": "https://github.com/XTLS/Xray-core/pull/7700#issuecomment-8140350642",
+     "body": "@RPRX 已经挪到 `common/sqlwire` 了，顺手补了登录取消和断线重试的测试。自用版的 MySQL 8.4 后端这两天跑得挺稳，近 48 小时平均约 4,960 QPS，CPU 平均 36.6%。这是数据库侧的实测，不是 PR 版的端到端跑分。"
+    },
+    {
+     "id": 8138929895,
+     "issue": 6103,
+     "issue_title": "TLS : tls spoofing",
+     "created_at": "2026-12-28T04:20:01Z",
+     "user": "vincentng295",
+     "url": "https://github.com/XTLS/Xray-core/pull/6103#issuecomment-8138929895",
+     "body": "Sorry if the bonus part sounded sarcastic, that wasn't my intention. I just meant that some of the needs in my community are quite specific, so a fork is a practical place for them. I understand that upstream has to keep the whole core maintainable."
+    },
+    {
+     "id": 8135150802,
+     "issue": 7657,
+     "issue_title": "Geosite",
+     "created_at": "2026-12-28T01:08:50Z",
+     "user": "RPRX",
+     "url": "https://github.com/XTLS/Xray-core/pull/7657#issuecomment-8135150802",
+     "body": "@Fangliding 准备换成库吗，~~因为感觉这东西在 iOS 上才比较刚需吧~~"
+    },
     {
      "id": 8134876758,
      "issue": 7790,
@@ -2075,191 +2087,44 @@
      "user": "romanrublev",
      "url": "https://github.com/XTLS/Xray-core/issues/7753#issuecomment-8092492062",
      "body": "@Fangliding I see what you mean. My local TCP/TLS test used `MaskDialer.DialTCP`, which goes straight to `DialSystem` and skips the TCP masks. Would it make sense to keep TURN as a UDP mask with `HandleDial` and let FinalMask decide how to open the connection to the relay? Only the client-to-relay leg needs TCP or TLS. The peer still gets UDP.\n\nI also checked `resolvePeer`. It opens a UDP socket just to get an IP, then falls back to Go's default resolver if that fails. I'd like to pass a lookup function through `MaskDialer` so TURN can use Xray's DNS directly.\n\nOne separate bug I could reproduce on v26.12.22: concurrent Refresh and CreatePermission requests both carry an all-zero transaction ID, so the second request overwrites the first in `a.txs`. I have a local regression test that sends the replies in reverse order. I'll keep that fix separate."
-    },
-    {
-     "id": 8091789884,
-     "issue": 7780,
-     "issue_title": "XHTTP client: Keep retired XMUX clients open until their uploads are done",
-     "created_at": "2026-12-26T11:25:06Z",
-     "user": "NikanZeyaei",
-     "url": "https://github.com/XTLS/Xray-core/pull/7780#issuecomment-8091789884",
-     "body": "明白，packet-up 切换 client 时不占 concurrency 是有意的设计（#6140），是我在 issue 里没有说清楚。这个 PR 没有改变这一点：`Running` 的含义不变，新的计数只用来判断 client 什么时候可以关闭。\n\n问题出在 #7582 之后：`Close()` 会取消所有还在等待响应的 POST，所以默认配置下第二次切换时整个上传会中断，v26.11.9 没有这个问题。请问这个结果也是有意的吗？\n\n如果你更倾向于小一点的改动，我可以改成：client 退役后只是不再接受新请求，让进行中的 POST 正常结束。\n"
-    },
-    {
-     "id": 8091783308,
-     "issue": 7774,
-     "issue_title": "XHTTP server: Bound concurrent packet upload buffering",
-     "created_at": "2026-12-26T11:24:44Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7774#issuecomment-8091783308",
-     "body": "dup https://github.com/XTLS/Xray-core/pull/7765#issuecomment-8061514699"
-    },
-    {
-     "id": 8091659395,
-     "issue": 7780,
-     "issue_title": "XHTTP client: Keep retired XMUX clients open until their uploads are done",
-     "created_at": "2026-12-26T11:17:44Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7780#issuecomment-8091659395",
-     "body": "我记得之前这样是故意的"
-    },
-    {
-     "id": 8091470339,
-     "issue": 7753,
-     "issue_title": "FinalMask: support TCP and TLS connections to TURN servers",
-     "created_at": "2026-12-26T11:07:09Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/issues/7753#issuecomment-8091470339",
-     "body": "AI只会对着人的需求写根本不会在乎这些东西 没有人看就写出这样的东西 人去看AI pr太多根本管不过来就这样"
-    },
-    {
-     "id": 8091332409,
-     "issue": 7779,
-     "issue_title": "Feature proposal: standardize per-outbound observatory metrics (`xray.observatory.metrics.v1`) and optional opt-in export",
-     "created_at": "2026-12-26T10:59:30Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/issues/7779#issuecomment-8091332409",
-     "body": "这个obs以后可能改掉的"
-    },
-    {
-     "id": 8091317030,
-     "issue": 7753,
-     "issue_title": "FinalMask: support TCP and TLS connections to TURN servers",
-     "created_at": "2026-12-26T10:58:38Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/issues/7753#issuecomment-8091317030",
-     "body": "> ~我都没怎么看过，在我的设计中 Finalmask 从第一天起就是个“有人有想法想往 Xray 里塞东西但是 Xray 明确说它们不够可靠”的地方所以无所谓~\n> \n> 另外现在的 AI 已经够格了，但真的还是需要 AGENTS.md 预设一堆提示词 https://t.me/projectXtls/3639 ，我一开始就说就是要加提示词 [#7429 (comment)](https://github.com/XTLS/Xray-core/pull/7429#issuecomment-6984295234) 结果 [@Meo597](https://github.com/Meo597) ~有自己的想法~要求“把完整的 AI 对话过程贴上来”，哎我早就不觉得这有用 [#7515 (reply in thread)](https://github.com/XTLS/Xray-core/discussions/7515#discussioncomment-19985556) 这么久了谁贴过\n> \n> 然后关于 TURN 的 TCP 和 TLS 支持我是想要的不然 [#7532](https://github.com/XTLS/Xray-core/pull/7532) 不会标个“UDP-only **for now**”，[@Fangliding](https://github.com/Fangliding) 你说下哪里不符合 tcpmask 的设计路径\n\ntcpmask是在一个已打开的tcp上反复叠报文 turn需要另开独立的tcp连接 包括xmc也要 它自个直接绕过后面的mask叠加路径自己dial了个东西出去 还有pr来的turn 它的目标不能的域名必须是IP 为了解析域名 它模块里拿不到解析器 就自己用go的默认解析器从本地解析 一开一个绷不住"
-    },
-    {
-     "id": 8091308107,
-     "issue": 7752,
-     "issue_title": "DNS: Fix default local dns init",
-     "created_at": "2026-12-26T10:58:07Z",
-     "user": "bbpoltergiest0",
-     "url": "https://github.com/XTLS/Xray-core/pull/7752#issuecomment-8091308107",
-     "body": "@izislesar there’s already a regression test for the empty DNS config in #7744 (TestImplicitLocalDNSClientTimeout). It uses a mock resolver and checks the four-second timeout without relying on system DNS. Feel free to reuse it: https://github.com/XTLS/Xray-core/commit/5426b65eb1dd3f8c78b81904c5b8e87a0e63a7a6"
-    },
-    {
-     "id": 8091130755,
-     "issue": 7777,
-     "issue_title": "XHTTP client: Long packet-up uploads fail with \"context canceled\" after the second XMUX switch (since v26.12.22)",
-     "created_at": "2026-12-26T10:47:47Z",
-     "user": "NikanZeyaei",
-     "url": "https://github.com/XTLS/Xray-core/issues/7777#issuecomment-8091130755",
-     "body": "@romanrublev Thank you for the thorough testing! The PR is up: #7780. It has the same code as the diff in this issue, plus two regression tests. If you have time to test or review it, that would be very helpful."
-    },
-    {
-     "id": 8091056016,
-     "issue": 7777,
-     "issue_title": "XHTTP client: Long packet-up uploads fail with \"context canceled\" after the second XMUX switch (since v26.12.22)",
-     "created_at": "2026-12-26T10:43:30Z",
-     "user": "romanrublev",
-     "url": "https://github.com/XTLS/Xray-core/issues/7777#issuecomment-8091056016",
-     "body": "@NikanZeyaei @RPRX I independently reproduced this on Linux ARM64 with XHTTP/2, default XMUX settings, 100 ms RTT and a single 100 KB/s upload.\n\n| Client | Result |\n|---|---|\n| v26.11.9 | Completed 75s |\n| v26.12.22 | Failed after 46.3s |\n| v26.12.22 + proposed fix | Completed 75s |\n\nI also tested both `main` and #7774 on the server side, with and without a local integration of Hiddify's dynamic buffers (#7756).\n\nWithout the fix, all 12 uploads failed on the second XMUX switch, between 38.6 and 51 seconds. With the proposed fix, all 12 completed successfully with matching SHA-256 checksums.\n\nSetting `hMaxRequestTimes` to 750 made the failure particularly consistent. All four unpatched combinations failed at `seq=1498`, within 46.35–46.41 seconds.\n\nThe proposed fix looks promising. I'd be happy to test the PR as well.\n"
-    },
-    {
-     "id": 8089855737,
-     "issue": 7774,
-     "issue_title": "XHTTP server: Bound concurrent packet upload buffering",
-     "created_at": "2026-12-26T09:35:49Z",
-     "user": "romanrublev",
-     "url": "https://github.com/XTLS/Xray-core/pull/7774#issuecomment-8089855737",
-     "body": "@Cr0me1ve @RPRX I tested `5bec61f` against `main` (`cb0b20e`) to reproduce the memory issue from #7764.\n\nSingle XHTTP/2 `packet-up` upload, Linux ARM64, client and server each limited to 512 MiB, no swap. Client `GOMEMLIMIT=43MiB`.\n\nWith the destination reading at 1 MiB/s for 24 seconds, median peak RSS over 3 runs:\n\n| Server | Client | Client RSS | Server RSS | Disconnects |\n|---|---|---:|---:|---:|\n| main | Stock | 418 MiB | 520 MiB | 3/3 |\n| This PR | Stock | 70 MiB | 126 MiB | 0/3 |\n| main | dynbuf | 98 MiB | 154 MiB | 0/3 |\n| This PR | dynbuf | 68 MiB | 102 MiB | 0/3 |\n\nWith the stock client, `main` was OOM-killed after ~15 seconds. This PR also survived a complete 20-second read pause and resumed successfully in all three runs.\n\nI also tested a local integration of Hiddify's dynamic buffer implementation from #7756. Both changes worked together. All 12 separate 96 MiB file transfers passed SHA-256 verification, with similar median throughput (~67 Mbps at an 8 MiB/s receiver limit).\n\nThe server-side fix alone already makes a substantial difference.\n"
-    },
-    {
-     "id": 8088659284,
-     "issue": 7706,
-     "issue_title": "run -dump can silently use a different configuration with -confdir",
-     "created_at": "2026-12-26T08:27:55Z",
-     "user": "Eljees",
-     "url": "https://github.com/XTLS/Xray-core/issues/7706#issuecomment-8088659284",
-     "body": "I have a local agent-led fix for this issue with regression tests for the fallback warning and file selection. I recovered the main development record, but I cannot verify a complete, publishable transcript for every session involved.\n\nWould you accept the available prompt-and-response record inline in the PR, with each missing or private section clearly marked and the tools, models, and test results disclosed? If full records are required for this patch, I can leave the issue open for an independent implementation.\r\n"
-    },
-    {
-     "id": 8086007072,
-     "issue": 7769,
-     "issue_title": "[Vision] Marker injection with malicious server-side TLS",
-     "created_at": "2026-12-26T05:55:36Z",
-     "user": "GukashaRe",
-     "url": "https://github.com/XTLS/Xray-core/issues/7769#issuecomment-8086007072",
-     "body": "@RPRX 其实有一个操作可以缓解"
-    },
-    {
-     "id": 8085740637,
-     "issue": 7769,
-     "issue_title": "[Vision] Marker injection with malicious server-side TLS",
-     "created_at": "2026-12-26T05:39:49Z",
-     "user": "Scevenate",
-     "url": "https://github.com/XTLS/Xray-core/issues/7769#issuecomment-8085740637",
-     "body": "主要tls肯定最基本的要ind-eav，作为issue讲vision也没有什么好的应对方案。\n虽然部署成本极低，但也比较好抓现行。gfw如果真的异想天开大规模部署了就再催大伙换协议回去搞tls in tls混淆老本行呗。提出来discuss然后document一下。"
-    },
-    {
-     "id": 8085657146,
-     "issue": 7758,
-     "issue_title": "Please publish a changelog with every GitHub release and flag breaking changes (v26.12.22)",
-     "created_at": "2026-12-26T05:34:49Z",
-     "user": "RocKyTraSh",
-     "url": "https://github.com/XTLS/Xray-core/issues/7758#issuecomment-8085657146",
-     "body": "Thanks for getting back to me, @RPRX. I’m glad to hear you’re planning to bring back release notes for each version.\n\nIf v26.12.22 was mainly intended to catch bugs, could you help me understand why it was marked **Latest** on GitHub instead of **Pre-release**? I usually take **Latest** as a sign that a version is ready for everyday use.\n\nAn AI-generated changelog would already be a big improvement over no changelog at all. I like your idea of putting the most important changes first. Even a one-line warning at the top whenever an update might break a configuration that worked in the previous version would be enough for me. In this case, a heads-up about the removal of `settings.vnext` would have let me update my configs before restarting Xray. That’s exactly what I was hoping for when I opened this issue.\n\nI’m aware of how toxic some of the discussions around Xray can get in the Chinese-speaking community. I’m sorry you’ve had to deal with that. I really admire how you’ve managed to keep improving Xray through it all. Hang in there, and thanks for everything you do for those of us who rely on it."
-    },
-    {
-     "id": 8085562130,
-     "issue": 7733,
-     "issue_title": "common/http2: Add Firefox and Safari imitation, which is used with their fingerprints",
-     "created_at": "2026-12-26T05:29:15Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7733#issuecomment-8085562130",
-     "body": "说实话加个 Safari 比加个 Firefox 更有用，~~后者真快没了~~，开源操作系统、浏览器都变成了一家通吃，~~卡上反垄断法的 bug 了~~\r\n\r\n@4RH1T3CT0R7 16300 确实通用，另外我觉得 buf.Size 没必要为了迁就 Firefox 而进一步降至 15900，你觉得呢？\r\n\r\n~~即使没有这个，XHTTP packet-up、XDRIVE、以及各种小请求还是能吃到这个 PR 的 Firefox imitation 的所以我觉得还好吧~~"
-    },
-    {
-     "id": 8085248089,
-     "issue": 7753,
-     "issue_title": "FinalMask: support TCP and TLS connections to TURN servers",
-     "created_at": "2026-12-26T05:10:47Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7753#issuecomment-8085248089",
-     "body": "~~我都没怎么看过，在我的设计中 Finalmask 从第一天起就是个“有人有想法想往 Xray 里塞东西但是 Xray 明确说它们不够可靠”的地方所以无所谓~~\n\n另外现在的 AI 已经够格了，但真的还是需要 AGENTS.md 预设一堆提示词 https://t.me/projectXtls/3639 ，我一开始就说就是要加提示词 https://github.com/XTLS/Xray-core/pull/7429#issuecomment-6984295234 结果 @Meo597 ~~有自己的想法~~要求“把完整的 AI 对话过程贴上来”，哎我早就不觉得这有用 https://github.com/XTLS/Xray-core/discussions/7515#discussioncomment-19985556 这么久了谁贴过\n\n然后关于 TURN 的 TCP 和 TLS 支持我是想要的不然 https://github.com/XTLS/Xray-core/pull/7532 不会标个“UDP-only **for now**”，@Fangliding 你说下哪里不符合 tcpmask 的设计路径"
-    },
-    {
-     "id": 8084909215,
-     "issue": 7532,
-     "issue_title": "Finalmask: Add TURN (UDP-only for now)",
-     "created_at": "2026-12-26T04:50:47Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7532#issuecomment-8084909215",
-     "body": "~~确实有点难绷不过扫了眼第一版 freedom 出站里是有 import 的，这个是 import 还是烧火棍更好？~~"
-    },
-    {
-     "id": 8084827151,
-     "issue": 7758,
-     "issue_title": "Please publish a changelog with every GitHub release and flag breaking changes (v26.12.22)",
-     "created_at": "2026-12-26T04:45:54Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7758#issuecomment-8084827151",
-     "body": "https://github.com/XTLS/Xray-core/issues/7605#issuecomment-7526119475 ~~今年的架还没吵完~~\n\nhttps://t.me/projectXtls/3643 “v26.12.22 主要为了测 bug，过几天的版本会有今年份的 release notes”\n\n然后我的计划本就是明年开始恢复每版 release notes，~~不过我力竭了让 AI 按重点顺序写吧~~，或许可以探索下放进 CI 里 @KobeArthurScofield \n\n大概就是自动生成相较于上一版 latest 的 release notes，但是比如 GitHub 自带的那个不行，完全时间顺序没个重点的"
-    },
-    {
-     "id": 8084543881,
-     "issue": 7769,
-     "issue_title": "[Vision] Marker injection with malicious server-side TLS",
-     "created_at": "2026-12-26T04:29:15Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7769#issuecomment-8084543881",
-     "body": "另外补充一点，并非“It requires a malicious server, which is a pretty strong threat model, so it's not a very big thing.”，“被代理的网站被审查者控制”实现起来异常简单，比如你随便往这里的 GitHub 评论区插一个图片就能实现，~~不过会被抓现行~~，[就连你以为的境外网站也早就被渗透了](https://github.com/XTLS/Xray-core/pull/6027#issuecomment-4338269638)\n\n所以为什么我说追求隐蔽翻墙不应首选直连协议 https://t.me/projectXtls/3642 ，毕竟绝大多数自建用户进出是同一个境外 IP 更是一言难尽\n\n前段时间我要求 Xray 改成 IPv4 优先也有一些考虑在里面~~后来忘了什么原因被 revert 了~~，总之目前代理体系还没到那一步，不过我会推动一些"
-    },
-    {
-     "id": 8068458508,
-     "issue": 7769,
-     "issue_title": "[Vision] Marker injection with malicious server-side TLS",
-     "created_at": "2026-12-25T14:15:54Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7769#issuecomment-8068458508",
-     "body": "https://github.com/XTLS/Xray-core/issues/2317#issuecomment-1629589140\n\n代理的威胁模型目前还没有到“被代理的网站被审查者控制”的地步，我们也无法解决，实在担心的话应当使用 tor 那种一层套一层、多 IP 跳板\n\n即使这样，就像链接中的简单例子，被代理的网站发个正弦波你也没招，这只是其中一种情况，要掩盖这类流量特征需要重度流量整形 [match](https://github.com/XTLS/Xray-core/discussions/1295#discussioncomment-4636342)"
     }
    ]
   },
   "amnezia-vpn/amnezia-client": {
    "issues": [
+    {
+     "number": 3613,
+     "title": "fix: drop cfg extension from WireGuard config type",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-12-21T07:17:20Z",
+     "updated_at": "2026-12-28T06:07:15Z",
+     "user": "NickVs2015",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3613",
+     "body": "drop defined cfg extension"
+    },
+    {
+     "number": 3615,
+     "title": "fix: tab bar after manual protocol install",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-12-21T09:24:05Z",
+     "updated_at": "2026-12-28T06:03:56Z",
+     "user": "NickVs2015",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3615",
+     "body": ""
+    },
+    {
+     "number": 2535,
+     "title": "Вопрос о статусе обработки issues",
+     "is_pr": false,
+     "state": "closed",
+     "created_at": "2026-04-26T22:10:28Z",
+     "updated_at": "2026-12-28T03:40:06Z",
+     "user": "alloploha",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/2535",
+     "body": "В процессе работы с проектом заметила, что новые issues, как правило, остаются без ответа.\n\nХотела уточнить, поддерживается ли сейчас репозиторий активно и обрабатываются ли входящие обращения. Если да, было бы полезно понимать примерные сроки реакции.\n\nЕсли в данный момент сопровождение ограничено или приостановлено, возможно, имеет смысл указать это в README, чтобы задать корректные ожидания и избежать дублирующих обращений.\n\nСпасибо за проделанную работу - проект оказался полезным."
+    },
     {
      "number": 3522,
      "title": "feat(AVPN-13): xray presets and inbound json editor",
@@ -2424,31 +2289,27 @@
      "user": "nikimagic",
      "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3648",
      "body": "## Problem\n\n`WindowsUtils::getErrorMessage()` is the only place that turns a Win32 code into text, and it asked the OS for the **ANSI** flavour:\n\n```cpp\nFormatMessageA(..., (LPSTR)&messageBuffer, ...);\nstd::string message(messageBuffer, size);\nQString result(message.c_str());   // decodes as UTF-8\n```\n\n`FormatMessageA` converts the system message into the active ANSI code page (CP1251 on a Russian install, CP1252 on a German one, …), while `QString(const char*)` assumes UTF-8. Every byte above 0x7F that does not form a valid UTF-8 sequence is replaced with U+FFFD **before the string reaches the logger**, so the text is not just unreadable — it is unrecoverable from the file.\n\nThis is the error path behind `windowsLog()` at 38 call sites in `client/platforms/windows/`: the tunnel service, firewall, split tunnel, network watcher, service manager, daemon tunnel and ping sender, plus the three direct `getErrorMessage()` callers.\n\n## What a user actually gets\n\nFrom a live `AmneziaVPN-service.log` on a Russian Windows 11 (server address and peer key elided):\n\n```\n[ERROR] AmneziaVPN WindowsUtils : Failed to delete the service - <39 × U+FFFD>\n```\n\nThe replacement characters come in runs of 9, 6, 4, 8, 3, 9 — matching the word boundaries of a real message. Feeding the same code through both API flavours on that machine gives:\n\n| code | log today | `FormatMessageW` |\n| --- | --- | --- |\n| 1072 | `XXXXXXXXX XXXXXX XXXX XXXXXXXX XXX XXXXXXXX.` | Указанная служба была отмечена для удаления. |\n| 87 | `XXXXXXXX XXXXX XXXXXXX.` | Параметр задан неверно. |\n| 5010 | `XXXX XXXXXX XXX XXXXXXXXXX.` | Этот объект уже существует. |\n\nThe first row is the one from the log above: the run lengths of the destroyed text are exactly the run lengths produced by decoding the ANSI bytes as UTF-8, so the message was `ERROR_SERVICE_MARKED_FOR_DELETE` — a benign race during teardown that no bug report could ever identify.\n\n## Change\n\n`FormatMessageA` → `FormatMessageW`, and `QString::fromWCharArray(messageBuffer, size)` instead of the `std::string` hop. The buffer is now consumed only when the call produced one: `FormatMessage` may fail without allocating, and the old code passed that null pointer straight into the `std::string` constructor.\n\n## Verification\n\n**Not built or run** — this machine has no Qt or MSVC, so the change has not been compiled. The API behaviour itself was measured on the affected OS by calling both `FormatMessageA` and `FormatMessageW` directly and re-decoding the ANSI bytes the same way `QString(const char*)` does; that is where the table comes from.\n\nSplit out deliberately — unrelated to #3647.\n"
-    },
-    {
-     "number": 3647,
-     "title": "fix(ui): fill the tray tooltip and give the tray icon real sizes",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-26T09:00:47Z",
-     "updated_at": "2026-12-26T09:06:30Z",
-     "user": "nikimagic",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3647",
-     "body": "## Problem\n\n**Empty hover popup on Windows 11.** `SystemTrayNotificationHandler` never calls `QSystemTrayIcon::setToolTip()`. Qt always sets `NIF_TIP` and writes `m_toolTip` into `szTip` whether it is empty or not (`qwindowssystemtrayicon.cpp`, `setIconContents()`), and the Windows 11 hover card is laid out around that text without checking it. An unset tooltip therefore renders as a blank white card over the icon.\n\nReproduced on Windows 11 26H2 (x86_64) with 5.1.1.10 `c71e65d9c`. I have not checked which servicing release introduced the card, so the summary says \"Windows 11\" rather than naming a version.\n\n**Blurry icon.** `setTrayIcon()` built a `QIcon` from a single 128 px pixmap and forced mask mode. `QWindowsSystemTrayIcon::createIcon()` asks for `SM_CXSMICON` (16 px at 100 %, 20/24 px on a scaled display), `QIcon::actualSize()` can only offer the 128 px one, so the shell receives a 128 px `HICON` and downscales it to 16 px itself. The thin spikes of the mark turn into mush.\n\n## Change\n\n- The tooltip is `AmneziaVPN — <state>`, set from `setTrayState()` and refreshed in `onTranslationsUpdated()`. The state text comes from `VpnProtocol::textConnectionState()`, whose strings are already translated into all 13 shipped languages, so no new `.ts` entries and no `lupdate` run.\n- The tray icon now carries real 16/20/24/32/48/64/128 px pixmaps and is no longer marked as a mask.\n\n## Not verified\n\n**This was not built or run.** The machine that produced the patch has no Qt, CMake, Conan or MSVC. The reasoning comes from the Qt sources and this repository; the diff has not been compiled and the tray has not been looked at with the change applied. A Windows build is needed before this is worth reviewing in detail.\n\n## Found while reading, deliberately left alone\n\nAll in the same file, and they look like design decisions rather than a drive-by patch:\n\n- `active.png` (the Connected glyph) is white — sampled average RGB 253,254,253 — so on a light taskbar the connected state is nearly invisible. None of the three tray PNGs has a light/dark pair, see #1979.\n- Six of the eight `Vpn::ConnectionState` values map to `default.png`, so Preparing/Connecting/Disconnecting/Reconnecting look identical to Disconnected.\n- The menu actions reference `:/images/tray/application.png`, `:/images/tray/link.png` and `:/images/tray/cancel.png`. None exist on disk or in `images.qrc`, so those items get a null icon.\n- `notify()` calls `QIcon(ConnectedTrayIconName)`, i.e. `QIcon(\"active.png\")` — a filesystem-relative path instead of the resource path, so the balloon icon is always empty.\n\n## Test plan\n\n- [ ] Build the Windows client, hover the tray icon in each connection state, confirm the card is non-empty and matches the state\n- [ ] Switch the UI language and confirm the tooltip retranslates\n- [ ] Check the icon at 100 %, 125 % and 150 % display scaling\n- [ ] Confirm the Linux tray and the macOS `MacOSStatusIcon` path are unaffected"
-    },
-    {
-     "number": 3597,
-     "title": "Infinity connection",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-16T05:19:28Z",
-     "updated_at": "2026-12-26T01:51:03Z",
-     "user": "oncceh",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3597",
-     "body": "\nПериодически при запуске приложение бесконечно подключается к серверу. Помогает только перезапуск ПК. Ни одна настройки, ни закрытие приложения и сервиса не помогает. Полная переустановка и очистка данных амнезии так же бесполезны\n\nТакое происходит начиная с 4.8.2.3 версии\nWindows 11\n\n[AmneziaVPN_log(2).txt](https://github.com/user-attachments/files/36416605/AmneziaVPN_log.2.txt)\n[AmneziaVPN_log(1.txt](https://github.com/user-attachments/files/36416606/AmneziaVPN_log.1.txt)"
     }
    ],
    "comments": [
+    {
+     "id": 8138150160,
+     "issue": 2535,
+     "issue_title": "Вопрос о статусе обработки issues",
+     "created_at": "2026-12-28T03:40:06Z",
+     "user": "agentHits",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/2535#issuecomment-8138150160",
+     "body": "> > Thank you for your report. Please note that GitHub Issues is not a support channel. For assistance, please contact our support team via chat at https://telegram.me/amneziahub_bot?start=utm_DoxXwZZIHL or via email at [support@amnezia.org](mailto:support@amnezia.org).\n> > Our team will review the details and help resolve the issue.\n> \n> Если здесь не принимаются претензии, то зачем разрешено их создавать? Запретите создание issues/bugs тогда.\n\nДа они чистые клоуны) Уже давно забил на них, ушел в FlClash) - лучшего решения не находил."
+    },
+    {
+     "id": 8137076321,
+     "issue": 2535,
+     "issue_title": "Вопрос о статусе обработки issues",
+     "created_at": "2026-12-28T02:45:33Z",
+     "user": "alloploha",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/2535#issuecomment-8137076321",
+     "body": "> Thank you for your report. Please note that GitHub Issues is not a support channel. For assistance, please contact our support team via chat at https://telegram.me/amneziahub_bot?start=utm_DoxXwZZIHL or via email at support@amnezia.org.\n> \n> Our team will review the details and help resolve the issue.\n\nЕсли здесь не принимаются претензии, то зачем разрешено их создавать? Запретите создание issues/bugs тогда."
+    },
     {
      "id": 8112212114,
      "issue": 3652,
@@ -2466,20 +2327,22 @@
      "user": "livestreamx",
      "url": "https://github.com/amnezia-vpn/amnezia-client/issues/1916#issuecomment-8097587637",
      "body": "Hi @vkamn and @emildeev!\n\nI'm interested in contributing native Connect On Demand support for iOS and potentially macOS Network Extension builds.\n\nI've independently reviewed the existing implementation and arrived at essentially the same architectural approach proposed by @emildeev.\n\nBefore starting development, I'd like to avoid duplicating any existing work.\n\n- Is this feature already being developed internally or planned for an upcoming release?\n- @emildeev, have you started implementing your proposal? I'd be happy to collaborate.\n- Would the maintainers be willing to review and accept a focused PR implementing this functionality?\n- Are there any architectural, UX or testing requirements we should follow?\n\nThe intention is to preserve existing protocol support, split tunneling and default application behavior, with On Demand disabled by default.\n\nI'm also interested in contributing automated tests and validating real-device behavior across network transitions.\n\nThanks!"
-    },
-    {
-     "id": 8081762371,
-     "issue": 3597,
-     "issue_title": "Infinity connection",
-     "created_at": "2026-12-26T01:51:03Z",
-     "user": "oncceh",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3597#issuecomment-8081762371",
-     "body": "> Перезапустил сервак и еще чета накатил, и заработало\n\nУ меня это абсолютно рандомно бывает. Могу всю неделю пользоваться, а потом в один день включаю комп и вечное подключение крутится. Пробовал и убивать процесс и менять сервера на влесс, врубать и отключать или включать KS и туннелирование, заново с нуля переставлять разные версии. Абсолютно ноль эффекта, просто в рандомный момент вот такая котовасия и кроме как перезапуском пк это не исправить. С другими прогами такого ни разу не было."
     }
    ]
   },
   "apernet/hysteria": {
    "issues": [
+    {
+     "number": 1770,
+     "title": "feat: expose quic.initialPacketSize in server and client configs",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-28T03:32:38Z",
+     "updated_at": "2026-12-28T04:03:30Z",
+     "user": "kaecho",
+     "url": "https://github.com/HyNetworks/hysteria/pull/1770",
+     "body": "## Summary\n\nAdd a `quic.initialPacketSize` option to both the server and client configs, forwarded to `quic.Config.InitialPacketSize`. This lets Hysteria work on paths whose MTU is smaller than the QUIC library's default 1280-byte initial packet size.\n\n## Background\n\nWe hit this on a deployment whose egress path has an effective IP MTU of 1280 bytes (for example, Google Cloud Run). On IPv4, that leaves at most 1252 bytes of UDP payload (1280 - 20 IP - 8 UDP). Hysteria's server does not set `quic.Config.InitialPacketSize`, so quic-go uses its default 1280-byte UDP payload, producing a 1308-byte IPv4 packet that is dropped on this path.\n\nThe realm punch succeeds because its hello/ack packets are small: the client receives the server's hello and sends an ack, and the server receives the ack. But the subsequent QUIC handshake never completes because the server's QUIC Initial packets are dropped. The user-visible error is only `timeout: no recent network activity` / `handshake did not complete in time`.\n\nSetting the server's `InitialPacketSize` to 1200 makes the handshake succeed on the same path. The client's Chrome parroting currently pins its initial packet size to 1250 (which fits IPv4 1280-MTU paths but not IPv6 minimum-MTU paths); the client option lets users lower that when needed.\n\n## Real-world test data\n\nThe failure was reproduced on a path with an effective IP MTU of 1280 bytes. The server container's local interface MTU was 65000, so local sends succeeded; the drops happened in the network. A public-IP Linux VM was used as the client.\n\n### UDP path MTU measurements\n\nAfter a hole-punch exchange, the two sides sent UDP datagrams of increasing payload sizes and recorded which sizes arrived:\n\n| Direction | UDP payload sent | Received | Dropped |\n| --- | --- | --- | --- |\n| server → client | 1200, 1250, 1251, 1252 | 1200, 1250, 1251, 1252 | 1253, 1260, 1270, 1272, 1275, 1279, 1280, 1300, 1400, 1500 |\n| client → server | 1200, 1201, 1220, 1240, 1252, 1260, 1280, 1300, 1360, 1400, 1450, 1500 | all | none |\n\nThe server → client limit is 1252 bytes of UDP payload, which corresponds to an IP MTU of 1280 (1252 + 8 UDP + 20 IPv4). The client → server direction allowed 1500 bytes, so the limit is asymmetric in this deployment.\n\n### Handshake with the default initial size (1280)\n\nServer log (debug, addresses and realm IDs redacted):\n\n```\n2026-12-27T17:58:07Z DEBUG realm punch event received  attempt=ebd56d64 addresses=[\"<client>:18930\"]\n2026-12-27T17:58:08Z DEBUG realm punch completed       attempt=ebd56d64 peer=\"<client>:18930\" packet=\"ack\" duration=\"276ms\"\n```\n\nClient log (debug):\n\n```\n2026-12-27T17:58:08Z DEBUG realm client punch completed  attempt=ebd56d64 peer=\"<server>:35584\" packet=\"hello\" duration=\"3ms\"\n2026-12-27T17:58:08Z DEBUG realm client handing socket to QUIC  peer=\"<server>:35584\"\n2026-12-27T17:58:18Z FATAL failed to initialize client  {\"error\": \"connect error: timeout: handshake did not complete in time\"}\n```\n\nThe server received the client's punch ack and the client received the server's punch hello, but the server never logged a completed QUIC connection. The client timed out after 10 seconds.\n\nA tcpdump on the client during the same attempt showed:\n\n- outgoing QUIC Initial datagrams with a 1250-byte UDP payload (1278-byte IPv4 packets), which fit the 1280-byte path MTU;\n- incoming server datagrams of 767, 724 and 37 bytes (plus the 816-byte punch hello);\n- no ~1280-byte server QUIC Initial datagram (IPv4 packet 1308 bytes) arrived.\n\nThis matches the server's default `InitialPacketSize` of 1280 and the measured 1252-byte server → client UDP limit.\n\n### After setting the server initial packet size to 1200\n\nWith the server built with `InitialPacketSize = 1200` (the value this PR exposes), the same client on the same path completed the handshake:\n\nClient log:\n\n```\nINFO connected to server {\"addr\": \"<server>:53338\", \"udpEnabled\": true, \"tx\": 0, \"ech\": false, \"count\": 1}\nINFO SOCKS5 server listening {\"addr\": \"127.0.0.1:1"
+    },
     {
      "number": 1769,
      "title": "perf(obfs): enable quic-go UDP fast path for obfuscated connections",
@@ -2501,39 +2364,6 @@
      "user": "eegov",
      "url": "https://github.com/HyNetworks/hysteria/pull/1705",
      "body": "On Android 11+ realm `portMapping` never maps anything:\n\n```\nWARN\trealm port mapping failed; continuing without it\t{\"error\": \"gateway discovery failed: no NAT found\"}\n```\n\nAndroid 11+ denies apps `bind()` on a netlink route socket and `RTM_GETLINK`, so `net.Interfaces()` fails (same cause as golang/go#40569; a small test program on the test phone prints `route ip+net: netlinkrib: permission denied`). Every go-nat discovery path runs into it, and go-nat drops the errors, so only `no NAT found` is logged. Past discovery, `upnp_NAT.GetInternalAddress` calls `net.Interfaces()` again and `AddPortMapping` returns `(0, nil)` when that fails.\n\n`portmap_android.go` keeps `nat.DiscoverGateway` when `net.Interfaces()` works (NAT-PMP included). Otherwise it does the UPnP part itself: multicast IPv4 addresses from `wlynxg/anet` (already linked through pion/transport), SSDP through goupnp's `httpu`/`ssdp`, `DeviceByURLCtx`, and a small `nat.NAT` that takes the internal address from the socket the SSDP reply arrived on. Port selection copies go-nat's. Other platforms build `portmap_other.go` with the old call. anet needs cgo for the API level, which the android build in `hyperbole.py` has.\n\nTested on Android 16 in Termux, MiniUPnPd 1.8 router (port-restricted), server behind a symmetric NAT (the server is Xray-core's realm implementation, same protocol). v2.13.0 logs `no NAT found` and the punch times out. This PR maps the port (`UPNP (IG1-IP1)`, 2.2 s), punches in 126 ms and connects. On Windows both builds behave the same.\n\n<details><summary>v2.13.0</summary>\n<pre><code>realm port mapping started\t{\"port\": 60905}\nrealm port mapping failed; continuing without it\t{\"error\": \"gateway discovery failed: no NAT found\"}\nrealm client STUN discovery completed\t{\"addresses\": [\"198.51.100.7:60905\"], \"duration\": \"261ms\"}\nrealm client connect request started\t{\"addresses\": [\"198.51.100.7:60905\"]}\nrealm client punch started\t{\"candidates\": [\"203.0.113.5:22869\", \"203.0.113.5:22904\", \"203.0.113.5:22905\"]}\nfailed to initialize client\t{\"error\": \"invalid config: realm.punch: punch timed out\"}\n</code></pre>\n</details>\n\n<details><summary>this PR</summary>\n<pre><code>realm port mapping started\t{\"port\": 33719}\nrealm port mapping added\t{\"gateway\": \"UPNP (IG1-IP1)\", \"port\": 33719, \"external\": \"198.51.100.7:40845\", \"duration\": \"2.242s\"}\nrealm client STUN discovery completed\t{\"addresses\": [\"198.51.100.7:33719\"], \"duration\": \"242ms\"}\nrealm client connect request started\t{\"addresses\": [\"198.51.100.7:33719\", \"198.51.100.7:40845\"]}\nrealm client punch started\t{\"candidates\": [\"203.0.113.5:22849\", \"203.0.113.5:22904\", \"203.0.113.5:22905\"]}\nrealm client punch completed\t{\"peer\": \"203.0.113.5:22851\", \"packet\": \"hello\", \"duration\": \"126ms\"}\nconnected to server\t{\"addr\": \"203.0.113.5:22851\", \"udpEnabled\": true}\n</code></pre>\n</details>\n\nThe peer's hello comes from port 22851, which isn't one of its candidates. The port-restricted router drops that on the STUN-mapped port, so it most likely came in through the UPnP mapping.\n\nLimits:\n- NAT-PMP still fails on Android 11+: go-netroute binds a netlink route socket\n- without a UPnP gateway the fallback gives up after about 4.2 s instead of right away: two SSDP searches, each waits MX 2 s + 100 ms (from the code, not measured)\n- a send error on any one multicast interface fails the whole search (goupnp's `MultiClient` uses an errgroup), as goupnp does on other platforms\n- go-nat's generic IGD path (`ssdp:all`) isn't ported\n- untested: Android 10 and older, IGD2 routers, renewal, clients inside a VpnService\n\nBuilds for android/arm64 (NDK, cgo), linux and windows; `go list -deps ./app` is unchanged on all three. Android binary +28 KiB, windows +512 B.\n\ngo-nat could run the same discovery itself (goupnp's `DiscoverDevicesCtx` takes no address list). I reported it there as libp2p/go-nat#45 and can send the change there too; if you'd rather have the fix only in go-nat, let me know. Until it lands, this keeps the workaround in one Android-only fi"
-    },
-    {
-     "number": 1768,
-     "title": "fix(client): parse a share URI before setting up Mimic",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-26T10:01:37Z",
-     "updated_at": "2026-12-26T10:01:37Z",
-     "user": "PettingFishV",
-     "url": "https://github.com/HyNetworks/hysteria/pull/1768",
-     "body": "`hysteria client` fails to start when Mimic is enabled and `server` is a share URI (`hysteria2://...` or `hy2://...`):\n\n```\nlookup hysteria2://pw@127.0.0.1:8443/: ...\n```\n\n`runClient` calls `validateMimic` / `startMimic` before `Config()`, so they see the whole URI instead of `host:port`. It also means the port hopping check passes for a URI with a port range. `ping` and `speedtest` call `Config()` first and don't have this problem.\n\nThe fix calls `parseURI` in `validateMimic` when Mimic is enabled. Calling it again later in `Config()` is harmless, since a plain `host:port` is left alone.\n\nTesting (Windows):\n- The two new tests fail without the change and pass with it. The error above is from the first one.\n- `go test ./cmd` passes and `go vet ./cmd` is clean. In `go test ./...` for `app`, `internal/proxymux` and `internal/socks5` fail here because Windows refuses to bind ports 11080-11083; neither package imports `cmd`.\n- I did not run Mimic itself (it needs Linux).\n\nAI disclosure: this change was written with Claude Code.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
-    },
-    {
-     "number": 1763,
-     "title": "feat: add TAP client mode & fake gateway portforward",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-24T15:09:58Z",
-     "updated_at": "2026-12-26T09:00:42Z",
-     "user": "Edgaru089",
-     "url": "https://github.com/HyNetworks/hysteria/pull/1763",
-     "body": "Hello everyone, when I was deploying Hysteria on my home router, I was awestruck by how fiddly routing data from other devices on the same LAN into TPROXY or TUN is involving fwmark-based redirect wizardry. Can't even do those cleanly on my OpenWrt box.\r\n\r\nThis patch adds a new client mode that creates a TAP device and emulates a gateway on the other side, doing NAT on traffic from attached devices. Clients on the same network can simply use this virtual gateway as their default gateway, and Hysteria terminates their TCP/UDP data flows and relays them through the proxy.\r\n\r\nAttach this TAP device to a L2 bridge, bring your own DHCP server on the same segment (remember your options 3 router and 6 DNS server. maybe an integrated one can be added later), and connected clients can do DHCP and automagically have all their TCP/UDP traffic routed through Hysteria with no further configuration. As a added bonus, this patch also does port forwarding on the virtual gateway IP by emulating listeners.\r\n\r\nSample configuration section looks like:\r\n```yaml\r\ntap:\r\n  name: \"tap_hy0\"\r\n  mtu: 1400\r\n  timeout: 2m\r\n  gateway:\r\n    ipv4: 10.0.2.1\r\n    prefixLength: 24\r\n  tcpForwarding:\r\n    - listen: 10.0.2.1:53\r\n      remote: 127.0.0.1:53\r\n  udpForwarding:\r\n    - listen: 10.0.2.1:53\r\n      remote: 127.0.0.1:53\r\n      timeout: 1m\r\n```\r\nThis creates a virtual gateway on 10.0.2.1/24, and also forwards 10.0.2.1:53 TCP and UDP onto 127.0.0.1 (localhost) on the server, where presumably a DNS server resides. the 2m is the timeout for NAT UDP sessions, and the 1m is the timeout for UDP sessions on the port forward.\r\n\r\nCurrently this feature is Linux only. Windows and Mac most definitely don't have anything like L2 TAP out of the box, FreeBSD support is probably doable."
-    },
-    {
-     "number": 1530,
-     "title": "📡 Add PPP over Hysteria2 (experimental)",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-03-21T02:23:38Z",
-     "updated_at": "2026-12-26T04:27:23Z",
-     "user": "luunarrr",
-     "url": "https://github.com/HyNetworks/hysteria/pull/1530",
-     "body": "## Summary\r\nAdd PPP over Hysteria2, making Hysteria2 a true VPN server.\r\n\r\n## Motivation\r\nHysteria2 is an application proxy, even under TUN mode. It proxies IPv4 and IPv6 with simple authentication, and that's it.\r\nWe want a full VPN solution that utilises existing ISP and telecom ecosystems, all over the existing Hysteria2 protocol.\r\n\r\n## What's New\r\n- PPP session support in the Hysteria2 - clients can now initiate a PPP session with `pppd` over Hysteria2, opening up true VPN-style connectivity with dual-stack and non-IP payload support.\r\n- Data transport modes:\r\n  - Datagram mode: data transported as QUIC datagrams\r\n  - Multi-stream mode: N parallel QUIC streams with per-flow hashing\r\n- Termination modes:\r\n  - Local mode: Hysteria2 terminates PPP session with `pppd`\r\n  - BRAS/BNG/LAC mode: Hysteria2 terminates the the Hysteria2 connection and forwards PPP to LNS (standard LAC-LNS topology) with realm-based routing and load balancing\r\n  - stdio mode: for luci-proto-hysteria\r\n- [SSTP bridge](https://github.com/luunarrr/ppp-sstp)\r\n\r\n## Tested With\r\n- Client: Windows 11 built-in SSTP client (IPv4 and IPv6) with datagram mode. Server: local termination\r\n- Client: Windows 11 built-in SSTP client (IPv4 and IPv6) with multi-stream mode. Server: local termination\r\n- Client: Windows 11 built-in SSTP client (IPv4 and IPv6) with datagram mode x2 (MLPPP). Server: local termination\r\n- Client: Windows 11 built-in SSTP client (IPv4 and IPv6) with datagram mode. Server: LAC\r\n- Client: OpenWRT 25.12 with datagram mode. Server: LAC (IPv6 only LNS)\r\n\r\n## Example 1\r\n### Client (Windows)\r\n```yaml\r\nserver: myserver.example.com:443-10000-50000\r\n\r\nauth: myuser:mypass\r\n\r\nppp:\r\n  sstp:  // Windows only have native SSTP client. Omit if you do not need SSTP bridge.\r\n    certDir: \"D:\\\\.hysteria-ppp\"\r\n    endpoint: main    //no MLPPP: omit\r\n    user: <ppp user name>\r\n    password: <ppp password>\r\n  dataStreams: 128  // datagram mode: 0 or omit\r\n\r\n```\r\n\r\nOpen `Manage Computer Certificate`, import the generated `ca.crt` as Trusted Root, then create a new SSTP connection points to `127.0.0.1:8443`.\r\nHysteria2 client needs to run with admin privilege for auto server route pining.\r\n\r\n### Server (Linux)\r\n```yaml\r\nlisten: :443\r\n\r\nacme:\r\n  domains:\r\n    - myserver.example.com\r\n  email: me@myserver.example.com\r\n\r\nauth:\r\n  type: userpass\r\n  userpass:\r\n    myuser: mypass\r\n\r\n// <whatever standard configs you want>\r\n// ACL, outbounds are not supported\r\n\r\nppp:\r\n  enabled: true\r\n  sudo: true\r\n  ipv4Pool: \"10.99.0.0/24\"\r\n  dns:\r\n    - 8.8.8.8\r\n    - 1.1.1.1\r\n```\r\n\r\n`/etc/ppp/pap-secrets`\r\n```\r\n* * hysteria *\r\n```\r\n\r\nIf you want IPv6: `/etc/ppp/ipv6-up.d/radvd`\r\n```\r\n#!/bin/sh\r\nIFACE=\"$1\"\r\nNUM=\"${IFACE#ppp}\"\r\nPREFIX=\"fd00:abcd:1234:${NUM}\"\r\n\r\nip -6 addr add ${PREFIX}::1/64 dev \"$IFACE\"\r\nip -6 route add ${PREFIX}::/64 dev \"$IFACE\"\r\n\r\ncat > /tmp/radvd-${IFACE}.conf <<EOF\r\ninterface ${IFACE}\r\n{\r\n    AdvSendAdvert on;\r\n    prefix ${PREFIX}::/64\r\n    {\r\n        AdvOnLink on;\r\n        AdvAutonomous on;\r\n    };\r\n    RDNSS 2001:4860:4860::8888 2001:4860:4860::8844\r\n    {\r\n        AdvRDNSSLifetime 300;\r\n    };\r\n\r\n};\r\nEOF\r\nradvd -C /tmp/radvd-${IFACE}.conf -p /tmp/radvd-${IFACE}.pid -n &\r\n```\r\n\r\nIf you want the client to access the Internet, you need something like:\r\n```\r\nsysctl -w net.ipv4.ip_forward=1\r\n\r\niptables -t nat -A PREROUTING -i eth1 -p udp --dport 10000:50000 -j REDIRECT --to-ports 443\r\nip6tables -t nat -A PREROUTING -i eth1 -p udp --dport 10000:50000 -j REDIRECT --to-ports 443\r\n\r\nip6tables -A FORWARD -i ppp+ -o eth0 -j ACCEPT\r\nip6tables -A FORWARD -i eth0 -o ppp+ -m state --state RELATED,ESTABLISHED -j ACCEPT\r\nip6tables -t nat -A POSTROUTING -s fd00:abcd:1234::/48 -o eth0 -j MASQUERADE\r\n\r\nip route replace <ip eth1>/24 dev eth1 scope link table rt_eth1\r\nip route replace default via <ip eth1> dev eth1 src <gw eth1> table rt_eth1\r\nip -6 route replace <ip6 eth1>/64 dev eth1 table rt_eth1\r\nip -6 route replace default via <ip6 eth1> dev eth1 table rt_eth1\r\nip rule add pref 10"
     }
    ],
    "comments": []

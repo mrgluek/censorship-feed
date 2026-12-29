@@ -1,6 +1,6 @@
 {
- "generated_at": "2026-12-29T17:15:16Z",
- "since": "2026-12-27T17:15:16Z",
+ "generated_at": "2026-12-29T23:37:09Z",
+ "since": "2026-12-27T23:37:09Z",
  "repos": {
   "net4people/bbs": {
    "issues": [],
@@ -18,17 +18,6 @@
      "user": "0f-0b",
      "url": "https://github.com/yggdrasil-network/yggdrasil-go/issues/1429",
      "body": "I'm using macOS 27.3 on an M1 MacBook Air. Yggdrasil version is 0.5.16. To reproduce the issue, open a TCP listener (`nc -l <your own IPv6 address> 8000`) and in another terminal on the same machine try to connect to it (`nc -v <address> 8000`). Notice that the connection does not succeed. Same with UDP.\n\nI found that this is because TCP and UDP packets coming from the utun control socket have wrong checksums.\n\nThis is probably a different issue from #1233, because in my case `ping6 <address>` does get responses.\n"
-    },
-    {
-     "number": 1314,
-     "title": "0.5.13 glibc version requirement too high for Ubuntu 20.04",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-02-25T07:02:13Z",
-     "updated_at": "2026-12-27T18:18:19Z",
-     "user": "bjtftw",
-     "url": "https://github.com/yggdrasil-network/yggdrasil-go/issues/1314",
-     "body": "Just updated (via apt from http://neilalexander.s3.dualstack.eu-west-2.amazonaws.com/deb) to 0.5.13 and got:\n\nyggdrasil: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.34' not found (required by yggdrasil)\nyggdrasil: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.32' not found (required by yggdrasil)\n\nIt's Ubuntu 20.04 so only GLIBC 2.31.\n\nBTW whole update process deleted my /etc/yggdrasil/yggdrasil.conf (there's only an empty file)."
     }
    ],
    "comments": [
@@ -40,20 +29,33 @@
      "user": "neilalexander",
      "url": "https://github.com/yggdrasil-network/yggdrasil-go/issues/1429#issuecomment-8186159890",
      "body": "I can reproduce on macOS 27.3.1 but I think this is a macOS bug rather than an Yggdrasil one. (Yggdrasil doesn't modify the packets in any way other than encrypting/decrypting them, doesn't recompute checksums etc).\n\nI think what is happening is that macOS is inserting a routing table entry for the IPv6 address on the `lo0` interface, even though the address belongs to the `utun`, and `lo0` advertises checksum offload capability and the `utun` interface doesn't. The kernel then uses the route to determine whether to offload the checksum, so the checksum gets only partially computed expecting an offload to take place, but then the `utun` interface can't/doesn't recompute it. Therefore the network stack ignores the loopback traffic.\n\nLooks like the reason that `ping6` works is because ICMPv6 has a different checksum mechanism that is implemented fully in software.\n\nNot entirely sure what we should do here if anything, I don't really want to get into the realms of implementing our own checksumming only for the benefit of loopback traffic. "
-    },
-    {
-     "id": 8127218550,
-     "issue": 1314,
-     "issue_title": "0.5.13 glibc version requirement too high for Ubuntu 20.04",
-     "created_at": "2026-12-27T18:18:19Z",
-     "user": "bjtftw",
-     "url": "https://github.com/yggdrasil-network/yggdrasil-go/issues/1314#issuecomment-8127218550",
-     "body": "No longer a problem with latest 0.5.16 deb package. Works fine on Ubuntu 20.04.6 LTS"
     }
    ]
   },
   "PurpleI2P/i2pd": {
    "issues": [
+    {
+     "number": 2732,
+     "title": "Lock streams mutex when deleting a stream by id",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-12-29T22:16:09Z",
+     "updated_at": "2026-12-29T22:17:11Z",
+     "user": "pobregat0",
+     "url": "https://github.com/PurpleI2P/i2pd/pull/2732",
+     "body": "StreamingDestination::DeleteStream(uint32_t) looked up m_Streams without holding m_StreamsMutex, while every other access to the map takes it. It is called from the web console killstream handler (HTTPServer.cpp), which runs on the HTTP server thread and races the destination's service thread doing emplace/erase on the unordered_map.\n\nHold m_StreamsMutex for the lookup and copy, released before the post so the inner DeleteStream(shared_ptr) can take the mutex without deadlock.\n"
+    },
+    {
+     "number": 2731,
+     "title": "Handle file operation errors in netdb and peer profiles",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-12-29T21:45:15Z",
+     "updated_at": "2026-12-29T21:54:27Z",
+     "user": "pobregat0",
+     "url": "https://github.com/PurpleI2P/i2pd/pull/2731",
+     "body": "File operations in the netdb and peer-profile persisting threads used throwing std::filesystem overloads (exists/remove, recursive_directory_iterator). A transient OS error (reported on Windows as \"Не найден указанный модуль\") threw std::filesystem_error, which was captured by the std::future and rethrown at get() in the NetDb run loop, surfacing as an opaque \"NetDb: Runtime exception\" and aborting the management cycle.\n\nUse the error_code overloads for these operations and check the write result in RouterInfo::SaveToFile (it returned true even on a failed write), logging the path and error. A bad file is now logged and skipped instead of throwing out of the persisting thread.\n"
+    },
     {
      "number": 2730,
      "title": "keep the stream alive while handling a packet",
@@ -108,26 +110,180 @@
   "XTLS/Xray-core": {
    "issues": [
     {
+     "number": 7208,
+     "title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-10-20T14:40:01Z",
+     "updated_at": "2026-12-29T20:13:56Z",
+     "user": "4erdenko",
+     "url": "https://github.com/XTLS/Xray-core/issues/7208",
+     "body": "### Integrity requirements\n\n- [X] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [X] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [X] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [X] I searched issues and did not find any similar issues.\n- [X] The problem can be successfully reproduced in the latest Release\n\n### Description\n\n> 简述：在 v26.10.17（与 main 相同）中，如果 XDRIVE 客户端在下载中途消失（进程被杀或断网），服务端无法察觉：它会继续从目标读取，并把剩余的整个响应写入存储（复现中 20 秒内写入约 235 MiB、607 个对象）。这些对象要等服务端的 mux 子连接自行结束后才会被清理（约 2.7–13 分钟），期间该会话仍被持续 LIST 轮询。原因是 XDRIVE 既没有对端存活检测，也没有背压。\n\nVersion: v26.10.17 (`92ccc93`, the newest release and the same commit as current `main`), `network: \"xdrive\"`, `service: \"local\"`. XDRIVE is only in the pre-releases since v26.9.30; it is not in v26.3.27. The session logic involved does not depend on the backend, so remote backends behave the same way.\n\nWhen an XDRIVE client disappears in the middle of a download (process killed, network lost, which is common for mobile clients), the server does not notice:\n\n1. It keeps reading from the target and writes the whole remaining response into the storage. In the repro the client had received 22 MiB of a 256 MiB body; within 20 s after the client was killed the server wrote 246,869,084 bytes in 607 objects.\n2. These objects stay until the server-side mux sub-connection ends on its own: about 2.7 min when the target closes the connection after the body, about 13 min with a keep-alive target. Meanwhile the dead session is still polled (about 2 LIST per second).\n3. The server logs nothing after the client is gone, even at `debug`.\n\nWith a remote backend every abandoned download can upload hundreds of MiB into the storage account, consume API quota and leave the objects there for minutes.\n\nIf only the application connection is closed while the client stays alive (curl killed), the server stops writing within about 5 s and the folder is cleaned up, so the problem is specific to the peer disappearing.\n\n| 256 MiB body at 16 MiB/s, `sessionTtlSeconds: 30` | storage at +30 s | +90 s | +180 s | server kept writing |\n|---|---|---|---|---|\n| download completes (control) | 0 B | 0 B | 0 B | no |\n| client `kill -9` after ~2 s | 246,869,084 B / 607 objects | same | same | yes, the whole remaining body |\n| client `SIGTERM` after ~2 s | 246,394,446 B / 515 objects | same | same | yes |\n| curl killed, client alive | 0 B (one `.end`) | 0 B | 0 B | no, stopped within ~5 s |\n| client `kill -9`, keep-alive target, watched 900 s | 246,453,796 B | same | same | yes; empty only at ~750–780 s |\n| client `kill -9`, target sends `Connection: close` | 246,485,923 B | same | 0 B | yes; empty at ~165 s |\n\n**Cause**\n\n- `Listener.claim` marks the session active (`transport/internet/xdrive/xdrive.go:225`); the mark is removed only in the connection's `onClose` (`xdrive.go:234`). `collect()` skips active sessions (`xdrive.go:267-269`), so the folder of a dead session is not collected while the server-side connection is open.\n- That connection is closed only when the inbound handler returns (`app/proxyman/inbound/worker.go:123-127`), i.e. after the server-side mux session ends. XDRIVE has no peer liveness signal: no heartbeat, no idle timeout. `Conn.receive` blocks on the reader channel (`conn.go:53-61`), `walReader.poll` returns quietly on an empty listing (`wal.go:295-297`), `holeTimeout` fires only when later segments exist (`wal.go:312-321`), EOF comes only from a `.end` object (`wal.go:365`).\n- No backpressure: `walWriter.Write` appends to the buffer and `flushLocked` starts `go w.upload` (`wal.go:73-91`, `wal.go:127-156`); the semaphore in `upload` limits concurrent `Put`s, not unconsumed data (`wal.go:161-166`). Segments are deleted only by the peer's reader, so nothing limits what"
+    },
+    {
+     "number": 7816,
+     "title": "[Feature Request] Support `vlessRoute` in VLESS outbound settings",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-29T15:40:36Z",
+     "updated_at": "2026-12-29T19:27:15Z",
+     "user": "PMExtra",
+     "url": "https://github.com/XTLS/Xray-core/issues/7816",
+     "body": "Could VLESS outbounds accept an optional `vlessRoute` alongside `id`?\n\nI use custom string IDs and manage the configs directly. To select two different routes on the same server with the same user, I currently have to generate the UUIDv5 outside Xray and edit its third group for each outbound. Appending a route to the string changes the user identity.\n\nFor example, I would like to use the following outbound configuration.\n\n```json\n{\n  \"protocol\": \"vless\",\n  \"settings\": {\n    \"address\": \"example.com\",\n    \"port\": 443,\n    \"id\": \"example-user\",\n    \"vlessRoute\": 4660,\n    \"encryption\": \"none\"\n  }\n}\n```\n\nXray would map `example-user` to `83f813e8-1b93-5c42-a9a0-b5e49d98fabb` as usual, then replace `5c42` with `1234` (4660). This is equivalent to setting the resulting UUID manually.\n\nI suggest accepting a single integer (0–65535) for both string IDs and literal UUIDs. Omitting it would keep the original ID unchanged, while explicit zero would set the third group to `0000`.\n\nThis could be done entirely in `VLessOutboundConfig.Build`. Each outbound would have a fixed value, with no inheritance from the inbound (#6187, #6191) and no changes to the wire format or server.\n\nWould this approach be acceptable?"
+    },
+    {
+     "number": 7830,
+     "title": "Clear outbound",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-29T19:06:42Z",
+     "updated_at": "2026-12-29T19:06:42Z",
+     "user": "Fangliding",
+     "url": "https://github.com/XTLS/Xray-core/pull/7830",
+     "body": "#7825\n这个让dialerproxy穿透vision的代码奇奇怪怪的之前闹出过小问题 估计没人用 直接毙了算了 outboundfromctx也干净了"
+    },
+    {
+     "number": 7826,
+     "title": "SOCKS, HTTP outbound: Fix broken downloads with dialerProxy to Freedom on Linux",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-12-29T18:20:10Z",
+     "updated_at": "2026-12-29T18:48:42Z",
+     "user": "4RH1T3CT0R7",
+     "url": "https://github.com/XTLS/Xray-core/pull/7826",
+     "body": "Fixes #7825\n\nthe two outbounds allowed freedom under dialerProxy to splice its connection into the inbound, although their own handshake, TLS or transport is in between. they set CanSpliceCopy to 3 now, like vless without vision. nothing gets slower, a direct connection of these outbounds was never spliced\n\nchecked with the 16 combinations from the issue on Linux, all of them are fine now\n"
+    },
+    {
      "number": 7818,
-     "title": "MASQUE client: Use common/http2, so its h2 and User-Agent follow the fingerprint",
+     "title": "MASQUE client, gRPC transport: Use common/http2 instead of their own h2 and gRPC-Go",
      "is_pr": true,
      "state": "open",
      "created_at": "2026-12-29T16:22:07Z",
-     "updated_at": "2026-12-29T17:11:07Z",
+     "updated_at": "2026-12-29T18:34:44Z",
      "user": "4RH1T3CT0R7",
      "url": "https://github.com/XTLS/Xray-core/pull/7818",
-     "body": "@RPRX as you asked in https://github.com/XTLS/Xray-core/pull/7733#issuecomment-8190554950, gRPC comes separately. MASQUE had its own h2 client because x/net can't send :protocol, common/http2 can, so that client is gone, about 1000 lines less. the h2 and the default User-Agent follow the fingerprint like in XHTTP\n\none thing had to differ from the browser. chrome gives the window back in steps of 3 MB, and while the server waits for it, its queue of 512 packets fills up and the rest is dropped, so TCP inside the tunnel slowed down to a half. now it's given back every 1 MB like before. safari is still slower, its window is only 2 MiB and here one stream carries everything. no browser sends connect-ip, so i can keep 6 MiB for safari in MASQUE if you want\n\ntwo small fixes in common/http2 came with it. a content-length in the response to CONNECT cut the tunnel, in the http outbound over h2 too (RFC 9110, 9.3.6). and when a new connection fails, the error says why. WARP is only tested against the local server of the tests\n\n```\n8 downloads through one tunnel, 100 ms RTT, median of 6 runs\n           old client   now\nchrome     138          130 Mbps\nfirefox    146          145\nsafari     143          77\n```\n"
+     "body": "@RPRX both are here now, about 1600 lines less. it's on top of #7821\n\nMASQUE had its own h2 client because x/net can't send :protocol, common/http2 can. the h2 and the default User-Agent follow the fingerprint like in XHTTP. chrome gives the window back in steps of 3 MB, the server's queue of 512 packets overflows in the meantime and TCP inside the tunnel slowed down to a half, so here it's given back every 1 MB like before. safari is still slower (143 -> 77 Mbps with 8 downloads and 100 ms RTT, chrome 138 -> 130), its window is only 2 MiB, i can keep 6 MiB for it if you want. WARP is only tested against the local server of the tests\n\ngRPC uses common/http2 as the client and net/http as the server, the generated code is gone. it works with v26.12.22 in both directions, with and without multiMode, over TLS and REALITY. the server does 426 MiB/s down and 385 up on a loopback instead of 702 and 732, that's the h2 of net/http like in XHTTP, the client is about the same. permit_without_stream only turns PING on now, and the interval isn't doubled when an old server complains about too many of them\n\nfixes in common/http2 that came with it: a content-length in the response to CONNECT cut the tunnel, also in the http outbound. the error says why a new connection failed. a connection is closed when the server sends no SETTINGS within 10 s. a canceled request ends even if its upload is blocked. and a dial that timed out isn't repeated for every request that waited for it\n"
+    },
+    {
+     "number": 7659,
+     "title": "XHTTP: h2 records on the wire compared to Chrome, WINDOW_UPDATE on every read and 8 KiB DATA",
+     "is_pr": false,
+     "state": "closed",
+     "created_at": "2026-12-15T13:33:14Z",
+     "updated_at": "2026-12-29T18:34:43Z",
+     "user": "4RH1T3CT0R7",
+     "url": "https://github.com/XTLS/Xray-core/issues/7659",
+     "body": "compared TLS record sizes of XHTTP with real Chrome 159 over h2. all of this is visible from outside, without decrypting\n\nthe biggest difference is what the client sends during a download. for a 30 MB file chrome sends 20 records in total, xhttp about 3800, nearly all 43 bytes, one for every 8 KiB received. decrypted them, it's a pair of WINDOW_UPDATE each time. go sends one as soon as 4 KiB are read (inflowMinRefresh), chrome waits until half of the window is used\n\nthe other one is the known 8k problem. in stream modes the records are 8218 (8192 + 9 + 17), while chrome uploads in 16401 and cloudflare, google and nginx send 16401 too. packet-up uploads are already fine\n\ni can do the first one in the h2 client after #7613, together with the chromium settings. for the second i have the small patch from #7096 that joins buffers for xhttp. uploads become 16401, downloads only partly. it was closed as an optimization back then, would you take it for this?\n\n<details><summary>numbers</summary>\n\n```\nmain ea4ba94d, VLESS + TLS on linux, 50 ms RTT between client and server\nchrome for testing 159 goes to the site directly\nsizes are the most common record, share of bytes in brackets\n\ndownload 30.8 MB from nodejs.org    client records   server records\nchrome                              20               16401 (97%)\nxhttp stream-one                    3769             8218 (77%)\nxhttp packet-up                     3788             8218 (78%)\n\nupload 20 MB                        client records\nchrome, to a local go h2 server     16401 (97%)\nxhttp stream-one                    8218 (96%)\nxhttp packet-up                     16401 (97%)\n\nnot h2, same runs                   download         upload\nREALITY + Vision, switched          16401 (98%)      16401 (100%)\nTLS without Vision                  8209 (58%)       8209 (100%)\nWebSocket                           4103 (50%)       4121 (100%)\n```\n\n</details>\n"
+    },
+    {
+     "number": 7829,
+     "title": "uTLS: Fingerprint \"ios\" is the current Safari now instead of iOS 14",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-29T18:34:41Z",
+     "updated_at": "2026-12-29T18:34:41Z",
+     "user": "4RH1T3CT0R7",
+     "url": "https://github.com/XTLS/Xray-core/pull/7829",
+     "body": "@RPRX you wanted to delete the old iOS ones in https://github.com/XTLS/Xray-core/pull/7733#issuecomment-8098820370, but \"ios\" is in a lot of configs and share links, so here it gets the hello of safari instead of breaking them. a current iPhone sends the same hello as a Mac, i compared 47 captured ones for #7733. the h2 and the User-Agent are those of safari then too\n\nthe old one is a problem today: MahsaNet tested 102 hellos in Iran in november and MTN drops the ones of iOS 12.1, 13 and 14 even with an allowed SNI (https://github.com/net4people/bbs/issues/692). REALITY doesn't accept it either. \"helloios_14\" and the others can still be set by name\n"
+    },
+    {
+     "number": 7812,
+     "title": "Buffer UDP replies during temporary downstream stalls on Linux",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-12-29T05:57:29Z",
+     "updated_at": "2026-12-29T18:33:50Z",
+     "user": "Misha20062006",
+     "url": "https://github.com/XTLS/Xray-core/pull/7812",
+     "body": "Following the [invitation in discussion #7810](https://github.com/XTLS/Xray-core/discussions/7810#discussioncomment-20860161).\n\nWhen a client pauses reading, a blocked downstream write can stop the copy loop from reading the outbound UDP socket. Replies keep arriving and the kernel can run out of receive buffer space even if the client resumes shortly afterwards.\n\n### What changes\n\n- On Linux, Freedom and SOCKS keep using their existing packet readers. If the copy loop has not asked for the next packet after 2 ms, a temporary reader takes over. It hands reads back when the consumer catches up. Only one reader owns the socket at a time.\n- The FIFO allocates pages on demand, with a 24 MiB page budget per flow and 96 MiB across the process. Socket buffers, the handoff slot and per-flow state are separate. At capacity, the reader waits for space. Sustained stalls can still cause kernel drops.\n- Blocking pipes and XUDP use a small packet window alongside their existing byte limits. The window is lifted under memory pressure. Per-flow pacing limits the burst a recovering flow can send while other flows are active. XUDP tracks queued bytes incrementally to avoid repeatedly scanning a long queue.\n\nThe wire format and socket buffer sizes are unchanged. Only native Linux UDP sockets are eligible for the queue. Setting `XRAY_UDP_BURST=0` disables the new queue and packet window.\n\n### Local verification\n\nI reproduced receive buffer drops on unmodified `main` in an isolated Linux loopback setup with both Freedom and SOCKS. With buffering enabled, the same bursts arrived in order without receive buffer drops. Disabling it reproduced the drops. I also checked concurrent traffic, XUDP rebinding and cancellation, and ran the affected packages with the Go race detector. A connection reset can still lose replies already in flight.\n\n### Review request\n\nI used OpenAI Codex (GPT-6) for the implementation and local verification, including design decisions. I can't share private development conversations. Would you be willing to review the code without a transcript?"
+    },
+    {
+     "number": 7828,
+     "title": "YAML merge key (<<) silently overrides explicit fields when placed last",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-29T18:31:11Z",
+     "updated_at": "2026-12-29T18:31:11Z",
+     "user": "PMExtra",
+     "url": "https://github.com/XTLS/Xray-core/issues/7828",
+     "body": "### Description\n\nReproduced with the official Xray v26.12.22 Linux amd64 release (cb0b20e).\n\nIn a single YAML file, two outbounds inherit `protocol: freedom` from the same anchor and explicitly set `protocol: blackhole`. Apart from their identifying tags, the only difference is the position of `<<: *base`.\n\n**Expected behavior**\n\nBoth outbounds should use `blackhole`. According to the [YAML merge key definition](https://yaml.org/type/merge.html), explicitly defined keys should take precedence regardless of their position.\n\n**Actual behavior**\n\n`run -test` reports `Configuration OK.` However, `run -dump` shows `blackhole` for `merge-first` and `freedom` for `merge-last`. Moving one line silently changes the outbound from blocking traffic to allowing direct connections.\n\n**Workaround**\n\nPut `<<: *base` before any explicit overrides.\n\n**Implementation note**\n\n`DecodeYAMLConfig` calls `ghodss/yaml.YAMLToJSON`, which uses go-yaml v2. A separate parser test with `go.yaml.in/yaml/v3` v3.0.5 preserved explicit values in both orders. Related migration discussion in #1222.\n\n### Reproduction Method\n\nSave the following configuration as `merge.yaml` and run:\n\n```sh\n./xray run -test -c merge.yaml\n./xray run -dump -c merge.yaml\n```\n\nCompare the protocols of the two tagged outbounds. No server or network traffic is required.\n\n### Client config\n\n```yaml\nlog:\n  loglevel: debug\n  dnsLog: true\noutbounds:\n  - &base\n    protocol: freedom\n  - tag: merge-first\n    <<: *base\n    protocol: blackhole\n  - tag: merge-last\n    protocol: blackhole\n    <<: *base\n```\n\n### Server config\n\nN/A. The issue occurs during local configuration parsing.\n\n### Client log\n\n```\n$ ./xray run -test -c merge.yaml\nXray 26.12.22 (Xray, Penetrates Everything.) cb0b20e (go1.27.5 linux/amd64)\nA unified platform for anti-censorship.\n2026/12/30 02:55:32.016772 [Info] infra/conf/serial: Reading config: &{Name:merge.yaml Format:yaml}\n2026/12/30 02:55:32.019481 [Warning] common/errors: This feature \"blackhole\" outbound is deprecated, will be removed soon and being migrated to \"freedom\" outbound with a blocking \"firewall\" rule. Please update your config(s) according to release note and documentation before removal.\nConfiguration OK.\n\n$ ./xray run -dump -c merge.yaml\n{\n  \"log\": {\"dnsLog\": true, \"logLevel\": \"debug\"},\n  \"outbounds\": [\n    {\"protocol\": \"freedom\"},\n    {\"protocol\": \"blackhole\", \"tag\": \"merge-first\"},\n    {\"protocol\": \"freedom\", \"tag\": \"merge-last\"}\n  ]\n}\n```\n\n### Server log\n\nN/A. No server is involved."
+    },
+    {
+     "number": 7801,
+     "title": "mKCP transport: Time out connections whose peer closed; Ignore unknown commands",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-12-28T00:30:54Z",
+     "updated_at": "2026-12-29T18:30:14Z",
+     "user": "FZ1010",
+     "url": "https://github.com/XTLS/Xray-core/pull/7801",
+     "body": "Fixes #7800.\n\n- `connection.go`: a connection whose peer closed its side now also ends after 30 seconds without a packet. Before, it stayed forever if the peer's `CommandTerminate` was lost.\n- `segment.go`: a packet with an unknown command is discarded. Before, it was read as a `CmdOnlySegment` and opened a new connection.\n\nA live peer sends a ping every 3 seconds, so the 30-second limit doesn't touch working connections. The four commands in use are read as before.\n\nEach change has a test that fails without it. Measured on a server with XDNS and three clients that use an old salamander password: after 10 seconds memory was 54-57 MB instead of 853 MB, and all connections were gone a minute after the clients left. The full numbers are in the issue.\n"
+    },
+    {
+     "number": 7820,
+     "title": "HTTP outbound: One refused CONNECT closes all other tunnels over h2",
+     "is_pr": false,
+     "state": "closed",
+     "created_at": "2026-12-29T17:07:10Z",
+     "updated_at": "2026-12-29T18:26:41Z",
+     "user": "4RH1T3CT0R7",
+     "url": "https://github.com/XTLS/Xray-core/issues/7820",
+     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nthe http outbound keeps one h2 connection to the proxy for all tunnels. when the proxy answers one CONNECT with anything but 200, for example 403 or 502, the outbound closes the whole connection, so one site that the proxy can't reach cuts all the others. it has been like this since h2 was added\n\nthe same connection has no health check. after a change of the network new tunnels keep using the dead one and hang\n\n### Reproduction Method\n\nan http outbound with TLS and alpn h2 to an h2 proxy that refuses one host. open a tunnel to another host, then request the refused one: the first tunnel ends with \"use of closed network connection\"\n\n\n### Client config\n\n<details><pre><code>\n{\n \"inbounds\": [\n  { \"listen\": \"127.0.0.1\", \"port\": 1080, \"protocol\": \"socks\" }\n ],\n \"outbounds\": [\n  {\n   \"protocol\": \"http\",\n   \"settings\": { \"address\": \"proxy.example.com\", \"port\": 443 },\n   \"streamSettings\": {\n    \"security\": \"tls\",\n    \"tlsSettings\": { \"alpn\": [\"h2\"] }\n   }\n  }\n ]\n}\n</code></pre></details>\n\n### Server config\n\n<details><pre><code>\nnot Xray, any h2 proxy that answers CONNECT with 403 for some hosts. the test in the PR has a small one in Go\n</code></pre></details>\n\n### Client log\n\n<details><pre><code>\nproxy/http: failed to find an available destination > common/retry: [proxy/http: Proxy responded with non 200 code: 403 Forbidden] > common/retry: all retry attempts failed\n</code></pre></details>\n\n### Server log\n\n<details><pre><code>\nnot needed\n</code></pre></details>\n"
     },
     {
      "number": 7822,
      "title": "HTTP outbound: Fix refused CONNECT closing all other tunnels over h2",
      "is_pr": true,
-     "state": "open",
+     "state": "closed",
      "created_at": "2026-12-29T17:07:19Z",
-     "updated_at": "2026-12-29T17:07:19Z",
+     "updated_at": "2026-12-29T18:26:35Z",
      "user": "4RH1T3CT0R7",
      "url": "https://github.com/XTLS/Xray-core/pull/7822",
      "body": "Fixes #7820\n\non an answer other than 200 only the stream is closed now, not the connection that other tunnels use. the status is checked first, before it could be hidden by the error of the request body that the proxy didn't read\n\nthe connection also gets the PING of other h2 clients, so a dead one is dropped after about a minute instead of taking new tunnels\n\nthe test opens a tunnel, gets a 403 for another one and checks that the first still works\n"
+    },
+    {
+     "number": 7824,
+     "title": "gRPC transport: Use common/http2 and net/http instead of gRPC-Go",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-12-29T17:52:18Z",
+     "updated_at": "2026-12-29T18:23:03Z",
+     "user": "4RH1T3CT0R7",
+     "url": "https://github.com/XTLS/Xray-core/pull/7824",
+     "body": "@RPRX the minimal gRPC from https://github.com/XTLS/Xray-core/pull/7733#issuecomment-8190554950, on top of #7821 (the first two commits). the client is common/http2 with the browser of the fingerprint, the server is net/http, the generated code is gone. it works with v26.12.22 in both directions, with and without multiMode, over TLS and REALITY\n\nthree small fixes in common/http2 are for XHTTP too. a connection is closed when the server sends no SETTINGS within 10 s, for example when only the handshake is let through, now that takes 60 s. a canceled request ends even if its upload is blocked. and when a dial times out, the requests that waited for it don't dial again one after another\n\nwhat is worse than with gRPC-Go: the server does 426 MiB/s down and 385 up on a loopback instead of 702 and 732, it's the h2 of net/http like in XHTTP. the client is about the same. permit_without_stream only turns PING on now, and the interval isn't doubled when an old server complains about too many of them\n"
+    },
+    {
+     "number": 7827,
+     "title": "Test: Fix flaky TestIdleRelease and TestVMessGCMMux",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-29T18:20:13Z",
+     "updated_at": "2026-12-29T18:20:13Z",
+     "user": "4RH1T3CT0R7",
+     "url": "https://github.com/XTLS/Xray-core/pull/7827",
+     "body": "both failed in several PRs this week that have nothing to do with them, for example #7818 and #7821\n\nTestIdleRelease checked entry.alloc right after allocation.closed was set, but it's cleared a bit later, now it waits for both. TestVMessGCMMux allowed 4 connections in one mux and opened 3 at a time, when the finished ones still counted it needed a second carrier, now 16 are allowed for the 13 it opens\n"
+    },
+    {
+     "number": 7825,
+     "title": "SOCKS and HTTP outbounds are broken on Linux when dialerProxy points to Freedom",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-29T18:20:03Z",
+     "updated_at": "2026-12-29T18:20:03Z",
+     "user": "4RH1T3CT0R7",
+     "url": "https://github.com/XTLS/Xray-core/issues/7825",
+     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nwith a socks or http outbound whose sockopt.dialerProxy is a freedom outbound, the download is broken on Linux. the freedom one splices its TCP connection right into the inbound, so the app gets the raw bytes of the connection to the proxy: the answer of socks, TLS records, frames of websocket or xhttp. vless doesn't have it, it sets CanSpliceCopy to 3 in such cases\n\n### Reproduction Method\n\nwith the configs below download a file of 1 MiB with curl http://127.0.0.1:20000/f and compare the hash. v26.12.22, amd64:\n\n```\n              without dialerProxy   with it\nsocks raw     ok                    broken\nsocks tls     ok                    broken\nsocks ws      ok                    broken\nsocks xhttp   ok                    broken\nhttp  raw     ok                    broken, sometimes ok\nhttp  tls     ok                    broken\nhttp  ws      ok                    broken\nhttp  xhttp   ok                    broken\n```\n\n### Client config\n\n<details><pre><code>\n{\n \"inbounds\": [\n  { \"listen\": \"127.0.0.1\", \"port\": 20000, \"protocol\": \"dokodemo-door\", \"settings\": { \"address\": \"127.0.0.1\", \"port\": 18080, \"network\": \"tcp\" } }\n ],\n \"outbounds\": [\n  {\n   \"protocol\": \"socks\",\n   \"settings\": { \"address\": \"127.0.0.1\", \"port\": 20001 },\n   \"streamSettings\": { \"network\": \"raw\", \"sockopt\": { \"dialerProxy\": \"d\" } }\n  },\n  { \"tag\": \"d\", \"protocol\": \"freedom\" }\n ]\n}\n</code></pre></details>\n\n### Server config\n\n<details><pre><code>\n{\n \"inbounds\": [\n  { \"listen\": \"127.0.0.1\", \"port\": 20001, \"protocol\": \"socks\" }\n ],\n \"outbounds\": [\n  { \"protocol\": \"freedom\", \"settings\": { \"firewall\": [ { \"action\": \"allow\" } ] } }\n ]\n}\n</code></pre></details>\n\n### Client log\n\n<details><pre><code>\nnothing about it in the log\n</code></pre></details>\n\n### Server log\n\n<details><pre><code>\nnothing about it in the log\n</code></pre></details>\n"
+    },
+    {
+     "number": 7823,
+     "title": "WireGuard, MASQUE outbounds: Fix UDP response source address after sniffing",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-29T17:34:29Z",
+     "updated_at": "2026-12-29T17:34:29Z",
+     "user": "hexwander",
+     "url": "https://github.com/XTLS/Xray-core/pull/7823",
+     "body": "Fixes #7809\r\n\r\nWhen a UDP target is overridden to a domain by sniffing, `UDPConnClient.ReadMultiBuffer` always tagged replies with the resolved peer IP instead of the dialed target address. `buf.EndpointOverrideWriter` only restores `OriginalDest` when `b.UDP.Address` matches the dialed domain, so MASQUE and WireGuard outbounds returned UDP replies with the resolved peer IP instead of the original destination IP.\r\n\r\nStore `ob.Target.Address` in `UDPConnClient.DialAddr` for both MASQUE and WireGuard outbounds and use it as the response source address when the reply comes from the resolved peer IP, matching `proxy/freedom`'s `PacketReader` behavior while preserving the reply port and replies from unrelated peers.\r\n\r\nVerified with `go test -count=1 ./proxy/wireguard ./proxy/masque ./proxy/freedom ./common/buf`, including a new `TestUDPConnClientResponseSource` regression test.\r\n"
     },
     {
      "number": 7821,
@@ -141,17 +297,6 @@
      "body": "Fixes #7819\n\n- a request that waits for a free stream no longer counts the ones queued behind it, so they can't block each other any more\n- CloseIdleConnections() also marks busy connections, they are closed as soon as they are idle. a request that was just about to start on such a connection closes it too\n\nboth are parts of golang/go@6530bdfc, i took only the lines that matter here. each fix has a test that fails without it. XHTTP over REALITY is as fast as before, 202 MiB/s down and 198 up on a loopback\n"
     },
     {
-     "number": 7820,
-     "title": "HTTP outbound: One refused CONNECT closes all other tunnels over h2",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-29T17:07:10Z",
-     "updated_at": "2026-12-29T17:07:10Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/issues/7820",
-     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nthe http outbound keeps one h2 connection to the proxy for all tunnels. when the proxy answers one CONNECT with anything but 200, for example 403 or 502, the outbound closes the whole connection, so one site that the proxy can't reach cuts all the others. it has been like this since h2 was added\n\nthe same connection has no health check. after a change of the network new tunnels keep using the dead one and hang\n\n### Reproduction Method\n\nan http outbound with TLS and alpn h2 to an h2 proxy that refuses one host. open a tunnel to another host, then request the refused one: the first tunnel ends with \"use of closed network connection\"\n\n\n### Client config\n\n<details><pre><code>\n{\n \"inbounds\": [\n  { \"listen\": \"127.0.0.1\", \"port\": 1080, \"protocol\": \"socks\" }\n ],\n \"outbounds\": [\n  {\n   \"protocol\": \"http\",\n   \"settings\": { \"address\": \"proxy.example.com\", \"port\": 443 },\n   \"streamSettings\": {\n    \"security\": \"tls\",\n    \"tlsSettings\": { \"alpn\": [\"h2\"] }\n   }\n  }\n ]\n}\n</code></pre></details>\n\n### Server config\n\n<details><pre><code>\nnot Xray, any h2 proxy that answers CONNECT with 403 for some hosts. the test in the PR has a small one in Go\n</code></pre></details>\n\n### Client log\n\n<details><pre><code>\nproxy/http: failed to find an available destination > common/retry: [proxy/http: Proxy responded with non 200 code: 403 Forbidden] > common/retry: all retry attempts failed\n</code></pre></details>\n\n### Server log\n\n<details><pre><code>\nnot needed\n</code></pre></details>\n"
-    },
-    {
      "number": 7819,
      "title": "common/http2: Requests stall over the server's stream limit, retired connections stay open",
      "is_pr": false,
@@ -161,28 +306,6 @@
      "user": "4RH1T3CT0R7",
      "url": "https://github.com/XTLS/Xray-core/issues/7819",
      "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\ntwo problems in common/http2, the first came with my #7674\n\n1. XDRIVE keeps one connection with StrictMaxConcurrentStreams. when the requests that wait are as many as the streams the server allows, none of them starts any more, even with no open streams, until they fail after a minute with \"the request made no progress\". s3 and template have up to 64 requests per session and all sessions share the connection, so two busy ones are enough for a server that allows 100, like Google Cloud Storage. google-drive stays below that. Go fixed the same bug in golang/go@6530bdfc\n2. CloseIdleConnections() skips a connection that still has a stream, and nobody closes it later. so most clients that XMUX has retired leave their connection open until the idle timeout of 300 s, with a PING every 45 s\n\n### Reproduction Method\n\n1: many requests at once through the client of XDRIVE to a local h2 server that allows 100 streams. with 90 all are fine, with 130 only 5 finish, with 250 only 13. there is a short test in the PR\n\n2: with the configs below, 20 times curl -x socks5h://127.0.0.1:1080 to a local web server, then ss -tn \"dport = :8443\". after 5 s 14 connections are still open, there should be 1\n\n### Client config\n\n<details><pre><code>\n{\n \"log\": { \"loglevel\": \"warning\" },\n \"inbounds\": [\n  { \"listen\": \"127.0.0.1\", \"port\": 1080, \"protocol\": \"socks\" }\n ],\n \"outbounds\": [\n  {\n   \"protocol\": \"vless\",\n   \"settings\": { \"address\": \"127.0.0.1\", \"port\": 8443, \"id\": \"b831381d-6324-4d53-ad4f-8cda48b30811\", \"encryption\": \"none\" },\n   \"streamSettings\": {\n    \"network\": \"xhttp\",\n    \"xhttpSettings\": { \"path\": \"/x\", \"mode\": \"stream-one\", \"xmux\": { \"hMaxRequestTimes\": 1 } },\n    \"security\": \"tls\",\n    \"tlsSettings\": { \"serverName\": \"example.com\", \"pinnedPeerCertSha256\": \"hash of c.crt\" }\n   }\n  }\n ]\n}\n</code></pre></details>\n\n### Server config\n\n<details><pre><code>\n{\n \"log\": { \"loglevel\": \"warning\" },\n \"inbounds\": [\n  {\n   \"listen\": \"127.0.0.1\", \"port\": 8443, \"protocol\": \"vless\",\n   \"settings\": { \"clients\": [ { \"id\": \"b831381d-6324-4d53-ad4f-8cda48b30811\" } ], \"decryption\": \"none\" },\n   \"streamSettings\": {\n    \"network\": \"xhttp\",\n    \"xhttpSettings\": { \"path\": \"/x\" },\n    \"security\": \"tls\",\n    \"tlsSettings\": { \"certificates\": [ { \"certificateFile\": \"/path/c.crt\", \"keyFile\": \"/path/c.key\" } ] }\n   }\n  }\n ],\n \"outbounds\": [\n  { \"protocol\": \"freedom\", \"settings\": { \"firewall\": [ { \"action\": \"allow\" } ] } }\n ]\n}\n</code></pre></details>\n\n### Client log\n\n<details><pre><code>\nnothing about it in the log\n</code></pre></details>\n\n### Server log\n\n<details><pre><code>\nnothing about it in the log\n</code></pre></details>\n"
-    },
-    {
-     "number": 7816,
-     "title": "[Feature Request] Support `vlessRoute` in VLESS outbound settings",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-29T15:40:36Z",
-     "updated_at": "2026-12-29T16:15:38Z",
-     "user": "PMExtra",
-     "url": "https://github.com/XTLS/Xray-core/issues/7816",
-     "body": "Could VLESS outbounds accept an optional `vlessRoute` alongside `id`?\n\nI use custom string IDs and manage the configs directly. To select two different routes on the same server with the same user, I currently have to generate the UUIDv5 outside Xray and edit its third group for each outbound. Appending a route to the string changes the user identity.\n\nFor example, I would like to use the following outbound configuration.\n\n```json\n{\n  \"protocol\": \"vless\",\n  \"settings\": {\n    \"address\": \"example.com\",\n    \"port\": 443,\n    \"id\": \"example-user\",\n    \"vlessRoute\": 4660,\n    \"encryption\": \"none\"\n  }\n}\n```\n\nXray would map `example-user` to `83f813e8-1b93-5c42-a9a0-b5e49d98fabb` as usual, then replace `5c42` with `1234` (4660). This is equivalent to setting the resulting UUID manually.\n\nI suggest accepting a single integer (0–65535) for both string IDs and literal UUIDs. Omitting it would keep the original ID unchanged, while explicit zero would set the third group to `0000`.\n\nThis could be done entirely in `VLessOutboundConfig.Build`. Each outbound would have a fixed value, with no inheritance from the inbound (#6187, #6191) and no changes to the wire format or server.\n\nWould this approach be acceptable?"
-    },
-    {
-     "number": 7208,
-     "title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-10-20T14:40:01Z",
-     "updated_at": "2026-12-29T16:04:02Z",
-     "user": "4erdenko",
-     "url": "https://github.com/XTLS/Xray-core/issues/7208",
-     "body": "### Integrity requirements\n\n- [X] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [X] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [X] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [X] I searched issues and did not find any similar issues.\n- [X] The problem can be successfully reproduced in the latest Release\n\n### Description\n\n> 简述：在 v26.10.17（与 main 相同）中，如果 XDRIVE 客户端在下载中途消失（进程被杀或断网），服务端无法察觉：它会继续从目标读取，并把剩余的整个响应写入存储（复现中 20 秒内写入约 235 MiB、607 个对象）。这些对象要等服务端的 mux 子连接自行结束后才会被清理（约 2.7–13 分钟），期间该会话仍被持续 LIST 轮询。原因是 XDRIVE 既没有对端存活检测，也没有背压。\n\nVersion: v26.10.17 (`92ccc93`, the newest release and the same commit as current `main`), `network: \"xdrive\"`, `service: \"local\"`. XDRIVE is only in the pre-releases since v26.9.30; it is not in v26.3.27. The session logic involved does not depend on the backend, so remote backends behave the same way.\n\nWhen an XDRIVE client disappears in the middle of a download (process killed, network lost, which is common for mobile clients), the server does not notice:\n\n1. It keeps reading from the target and writes the whole remaining response into the storage. In the repro the client had received 22 MiB of a 256 MiB body; within 20 s after the client was killed the server wrote 246,869,084 bytes in 607 objects.\n2. These objects stay until the server-side mux sub-connection ends on its own: about 2.7 min when the target closes the connection after the body, about 13 min with a keep-alive target. Meanwhile the dead session is still polled (about 2 LIST per second).\n3. The server logs nothing after the client is gone, even at `debug`.\n\nWith a remote backend every abandoned download can upload hundreds of MiB into the storage account, consume API quota and leave the objects there for minutes.\n\nIf only the application connection is closed while the client stays alive (curl killed), the server stops writing within about 5 s and the folder is cleaned up, so the problem is specific to the peer disappearing.\n\n| 256 MiB body at 16 MiB/s, `sessionTtlSeconds: 30` | storage at +30 s | +90 s | +180 s | server kept writing |\n|---|---|---|---|---|\n| download completes (control) | 0 B | 0 B | 0 B | no |\n| client `kill -9` after ~2 s | 246,869,084 B / 607 objects | same | same | yes, the whole remaining body |\n| client `SIGTERM` after ~2 s | 246,394,446 B / 515 objects | same | same | yes |\n| curl killed, client alive | 0 B (one `.end`) | 0 B | 0 B | no, stopped within ~5 s |\n| client `kill -9`, keep-alive target, watched 900 s | 246,453,796 B | same | same | yes; empty only at ~750–780 s |\n| client `kill -9`, target sends `Connection: close` | 246,485,923 B | same | 0 B | yes; empty at ~165 s |\n\n**Cause**\n\n- `Listener.claim` marks the session active (`transport/internet/xdrive/xdrive.go:225`); the mark is removed only in the connection's `onClose` (`xdrive.go:234`). `collect()` skips active sessions (`xdrive.go:267-269`), so the folder of a dead session is not collected while the server-side connection is open.\n- That connection is closed only when the inbound handler returns (`app/proxyman/inbound/worker.go:123-127`), i.e. after the server-side mux session ends. XDRIVE has no peer liveness signal: no heartbeat, no idle timeout. `Conn.receive` blocks on the reader channel (`conn.go:53-61`), `walReader.poll` returns quietly on an empty listing (`wal.go:295-297`), `holeTimeout` fires only when later segments exist (`wal.go:312-321`), EOF comes only from a `.end` object (`wal.go:365`).\n- No backpressure: `walWriter.Write` appends to the buffer and `flushLocked` starts `go w.upload` (`wal.go:73-91`, `wal.go:127-156`); the semaphore in `upload` limits concurrent `Put`s, not unconsumed data (`wal.go:161-166`). Segments are deleted only by the peer's reader, so nothing limits what"
     },
     {
      "number": 7815,
@@ -216,17 +339,6 @@
      "user": "4RH1T3CT0R7",
      "url": "https://github.com/XTLS/Xray-core/pull/7733",
      "body": "@RPRX the Firefox one from #7674, and Safari too as you asked. XHTTP, XDRIVE, the XDNS DoH, the http outbound and the REALITY spider speak h2 like the browser of the fingerprint when it's one of Firefox or Safari, everything else stays Chromium, iOS too. the default headers follow it, a Firefox hello came with a Chrome User-Agent before\n\nfirefox is taken from 162 on linux, captured with the same server that i used for chrome: 128 KiB stream windows raised to 12 MiB right after every HEADERS, windows given back in 4 MiB steps, the first stream is 3, weight 22 without the exclusive bit, DATA of 16000 at most, te: trailers. at 1 Gbit and 150 ms one stream gets 430-470 Mbps, the real one 270-320. the headers for firefox also had DNT and a priority that it doesn't send for a fetch, fixed that too\n\nsafari is taken from 27.3 on a mac: windows of 2 and 10 MiB, given back after 500000 bytes and after half, DATA of 16374, every 128 KiB goes as 8 full TLS records and a small one, reset with code 0. it never grows its windows, so one download far away is slower, the real one got 67 Mbps at 150 ms. MaxReceiveBufferPerStream in h2Params gives the speed back. `random` picks safari in 1 of 5 starts\n\nchromium mode had :path in the HPACK table, chrome doesn't put it there, fixed too. not the same yet: accept-encoding is only gzip, POST of safari has no origin, the stream modes send DATA of 8192\n\n```\nstream-one, 1 Gbps, 150 ms RTT   1 download   8 downloads\nchrome                           257          572 Mbps\nsafari                           91-103       271-275\nsafari, 6 MiB per stream         284-286      275\n```\n"
-    },
-    {
-     "number": 7812,
-     "title": "Buffer UDP replies during temporary downstream stalls on Linux",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-29T05:57:29Z",
-     "updated_at": "2026-12-29T15:32:01Z",
-     "user": "Misha20062006",
-     "url": "https://github.com/XTLS/Xray-core/pull/7812",
-     "body": "Following the [invitation in discussion #7810](https://github.com/XTLS/Xray-core/discussions/7810#discussioncomment-20860161).\n\nWhen a client pauses reading, a blocked downstream write can stop the copy loop from reading the outbound UDP socket. Replies keep arriving and the kernel can run out of receive buffer space even if the client resumes shortly afterwards.\n\n### What changes\n\n- On Linux, Freedom and SOCKS keep using their existing packet readers. If the copy loop has not asked for the next packet after 2 ms, a temporary reader takes over. It hands reads back when the consumer catches up. Only one reader owns the socket at a time.\n- The FIFO allocates pages on demand, with a 24 MiB page budget per flow and 96 MiB across the process. Socket buffers, the handoff slot and per-flow state are separate. At capacity, the reader waits for space. Sustained stalls can still cause kernel drops.\n- Blocking pipes and XUDP use a small packet window alongside their existing byte limits. The window is lifted under memory pressure. Per-flow pacing limits the burst a recovering flow can send while other flows are active. XUDP tracks queued bytes incrementally to avoid repeatedly scanning a long queue.\n\nThe wire format and socket buffer sizes are unchanged. Only native Linux UDP sockets are eligible for the queue. Setting `XRAY_UDP_BURST=0` disables the new queue and packet window.\n\n### Local verification\n\nI reproduced receive buffer drops on unmodified `main` in an isolated Linux loopback setup with both Freedom and SOCKS. With buffering enabled, the same bursts arrived in order without receive buffer drops. Disabling it reproduced the drops. I also checked concurrent traffic, XUDP rebinding and cancellation, and ran the affected packages with the Go race detector. A connection reset can still lose replies already in flight.\n\n### Review request\n\nI used OpenAI Codex (GPT-6) for the implementation and local verification, including design decisions. I can't share private development conversations. Would you be willing to review the code without a transcript?"
     },
     {
      "number": 7811,
@@ -834,17 +946,6 @@
      "body": "## Request\n\nPlease consider adding Tsubasa protocol support to Xray-core, so a Tsubasa node can be used directly in Xray (inbound and outbound) like other protocols, instead of running a separate tunnel program next to Xray and bridging through SOCKS.\n\nTsubasa (https://github.com/AFK-in-RL/tsubasa, repository created 2026-12-12) is a UDP tunnel for lossy, reordering international links: FEC packet-loss recovery, multipath path selection, packet-size-drop probing, and a TCP streams mode. It has become quite popular in the proxy community in the last two weeks because it keeps throughput up on links where plain tunnels collapse under packet loss.\n\n## Why\n\nMany self-hosted nodes sit on cheap international routes with heavy evening packet loss. Reality/Hysteria2 work, but throughput collapses under loss. A native Tsubasa inbound/outbound would let the same Xray setup serve those links without a second management system.\n\n## Notes\n\n- I searched existing issues first; there is no Tsubasa request yet.\n- Upstream is PolyForm Noncommercial 1.0.0 (source-available, not OSI open source), so this would presumably need a clean-room implementation from the published protocol document rather than vendoring upstream code. A Mihomo outbound PR already exists (MetaCubeX/mihomo#3684) and takes that approach.\n- I understand Tsubasa is new, its handshake has had no outside review, and it is not primarily an anti-censorship protocol. If it is out of scope for Xray, please feel free to close this; I mainly wanted to ask whether it is being considered, and I am happy to help test if work starts.\n\n*(Drafted with AI assistance at my request; the request itself is mine.)*\n\nThanks for considering it.\n"
     },
     {
-     "number": 7801,
-     "title": "mKCP transport: Time out connections whose peer closed; Ignore unknown commands",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-28T00:30:54Z",
-     "updated_at": "2026-12-28T16:35:25Z",
-     "user": "FZ1010",
-     "url": "https://github.com/XTLS/Xray-core/pull/7801",
-     "body": "Fixes #7800.\n\n- `connection.go`: a connection whose peer closed its side now also ends after 30 seconds without a packet. Before, it stayed forever if the peer's `CommandTerminate` was lost.\n- `segment.go`: a packet with an unknown command is discarded. Before, it was read as a `CmdOnlySegment` and opened a new connection.\n\nA live peer sends a ping every 3 seconds, so the 30-second limit doesn't touch working connections. The four commands in use are read as before.\n\nEach change has a test that fails without it. Measured on a server with XDNS and three clients that use an old salamander password: after 10 seconds memory was 54-57 MB instead of 853 MB, and all connections were gone a minute after the clients left. The full numbers are in the issue.\n"
-    },
-    {
      "number": 7542,
      "title": "Sniffing: Support multi-record TLS ClientHello",
      "is_pr": true,
@@ -931,90 +1032,94 @@
      "user": "bia-pain-bache",
      "url": "https://github.com/XTLS/Xray-core/pull/7783",
      "body": "Fix #7781 \n\nSince 26.12.22 the original dest is captured on the raw socket, so on Android SO_ORIGINAL_DST succeeds for ordinary loopback connections and returns the listener own address. dokodemo then skips the SNI override. Treat that case as not redirected.\n\nTested on Android."
-    },
-    {
-     "number": 7784,
-     "title": "Goroutine leak in DropUDP: TimeoutWrapperReader does not propagate Interrupt (v26.12.22)",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-12-26T14:24:02Z",
-     "updated_at": "2026-12-27T23:20:38Z",
-     "user": "larmaxval-cpu",
-     "url": "https://github.com/XTLS/Xray-core/issues/7784",
-     "body": "### Description\n\nAfter upgrading Xray-core from v26.11.9 to v26.12.22 (commit `cb0b20e`), I observed progressive resource growth and intermittent loss of connectivity on a Linux/arm64 router with approximately 512 MiB RAM. The deployment uses a WireGuard inbound and VLESS Vision outbounds. Restarting the process restores connectivity.\n\nA goroutine profile collected from v26.12.22 showed **1,194 goroutines total, including 1,013 in the same blocked DropUDP stack**. The process had only about 56 open sockets around that time. On reverting the core to v26.11.9 while retaining 3x-ui v3.13.0, a subsequent sample showed 424 goroutines and no DropUDP goroutines. The observation alone does not establish that all connectivity failures have this cause.\n\nWe isolated a cancellation defect in the core itself with a deterministic Go regression test that requires no panel, VPN configuration, network access, or credentials.\n\n### Suspected root cause\n\n[`proxy.DropUDP`](https://github.com/XTLS/Xray-core/blob/v26.12.22/proxy/drop.go) registers an inactivity/cancellation callback that calls `common.Interrupt(reader)` while draining UDP via `buf.Copy`.\n\nHowever, [`buf.TimeoutWrapperReader`](https://github.com/XTLS/Xray-core/blob/v26.12.22/common/buf/io.go) embeds the `buf.Reader` interface, which exposes only `ReadMultiBuffer`. The wrapper itself has neither an `Interrupt()` method nor a `Close()` method. Thus the interruption does not reach the underlying interruptible/closable reader. This also applies when two such wrappers are nested.\n\nIn the observed production stack, the WireGuard/TUN UDP connection waits in its packet queue underneath two TimeoutWrapperReader instances. The intended inactivity cancellation cannot unblock that read.\n\nThe same relevant code is present on the default branch at the time of this report. Issue #6859 describes a different UDP lifecycle problem involving the former Shadowsocks 2022 outbound; this report concerns the newer `proxy.DropUDP` path and interruption propagation.\n\n### Reproduction method\n\nSave the following standalone regression test as `proxy/drop_regression_test.go` in the v26.12.22 source tree.\n\n```go\npackage proxy_test\n\nimport (\n    \"context\"\n    \"io\"\n    \"sync\"\n    \"testing\"\n    \"time\"\n\n    \"github.com/xtls/xray-core/common/buf\"\n    \"github.com/xtls/xray-core/proxy\"\n)\n\ntype blockedUDPReader struct {\n    started chan struct{}\n    closed  chan struct{}\n    once    sync.Once\n}\n\nfunc (r *blockedUDPReader) ReadMultiBuffer() (buf.MultiBuffer, error) {\n    close(r.started)\n    <-r.closed\n    return nil, io.EOF\n}\n\nfunc (r *blockedUDPReader) Close() error {\n    r.once.Do(func() { close(r.closed) })\n    return nil\n}\n\nfunc TestDropUDPCancelRegression(t *testing.T) {\n    for _, tc := range []struct {\n        name   string\n        layers int\n    }{\n        {\"direct\", 0},\n        {\"single_wrapper\", 1},\n        {\"double_wrapper\", 2},\n    } {\n        t.Run(tc.name, func(t *testing.T) {\n            raw := &blockedUDPReader{\n                started: make(chan struct{}),\n                closed:  make(chan struct{}),\n            }\n            var reader buf.Reader = raw\n            for i := 0; i < tc.layers; i++ {\n                reader = &buf.TimeoutWrapperReader{Reader: reader}\n            }\n\n            ctx, cancel := context.WithCancel(context.Background())\n            done := make(chan struct{})\n            defer func() {\n                cancel()\n                raw.Close()\n                select {\n                case <-done:\n                case <-time.After(5 * time.Second):\n                    t.Error(\"cleanup timed out\")\n                }\n            }()\n\n            go func() {\n                proxy.DropUDP(ctx, reader)\n                close(done)\n            }()\n\n            select {\n            case <-raw.started:\n            case <-time.After(5 * time.Second):\n                t.Fatal(\"reader did not start\")\n            }\n\n            cancel()\n            select {\n            case <-done:\n                t.L"
-    },
-    {
-     "number": 7787,
-     "title": "common/buf: Propagate Interrupt and Close through TimeoutWrapperReader",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-26T16:50:28Z",
-     "updated_at": "2026-12-27T23:20:37Z",
-     "user": "amirhussainen",
-     "url": "https://github.com/XTLS/Xray-core/pull/7787",
-     "body": "Fixes #7784\n\nTimeoutWrapperReader lacked Interrupt/Close, so cancellation never reached the underlying reader, leaking goroutines in DropUDP (1013 blocked goroutines reported).\n\nAdded Interrupt() and Close() following the BufferedReader pattern, plus tests for one and two wrapper layers. Reproduction test failed before the fix and passes with -race after; ./common/buf/ and ./proxy/ tests pass."
-    },
-    {
-     "number": 7797,
-     "title": "Hysteria server: Close related QUIC resources when removing a user through API",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-27T21:12:27Z",
-     "updated_at": "2026-12-27T23:13:58Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7797",
-     "body": ""
-    },
-    {
-     "number": 7763,
-     "title": "[Feature Request] Optional per-user authorization for vlessRoute IDs in VLESS and UUID-based Hysteria",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-12-24T22:04:07Z",
-     "updated_at": "2026-12-27T21:50:23Z",
-     "user": "satanmaker",
-     "url": "https://github.com/XTLS/Xray-core/issues/7763",
-     "body": "Could VLESS and UUID-based Hysteria inbounds optionally restrict which `vlessRoute` values an authenticated user may request?\n\n**Use case.** One inbound serves two networks or paid upstreams, A (1001) and B (1002). Alice needs A, Bob needs B, and another user needs both under one identity and traffic counter. Adding an exit or changing one user's access should not require maintaining user lists in the global routing table.\n\n**Why not routing rules?** `user` + `vlessRoute` with a final deny works (tested below). [Lua](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/app/router/lua.go#L131-L132) also sees both values. But either approach needs a separate policy mapping or a convention for encoding permissions in the user name. Even with dynamic rule updates, [user operations](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/app/proxyman/command/command.proto#L13-L19) and routing updates have separate lifecycles. An account-level check would let a user be provisioned with their permissions in one operation, leaving route-to-outbound rules unchanged.\n\n**Proposed semantics** (field name illustrative):\n\n- Optional `\"allowedRoutes\": [1001, 1002]` on the inbound account, in both config and API. Omitted = current behavior; explicitly empty = deny all. Preserve that distinction on API round trips.\n- After authentication, before dispatch, check the presented 16-bit route against the **server-side account**. Reject unlisted values, including zero and the original UUID's route bytes, without falling through to another outbound or fallback. Listed values still undergo normal routing and destination restrictions.\n- No wire or client changes. This is not device identification: the client is free to request any ID, but cannot grant itself permission. No change for non-UUID Hysteria auth.\n\n<details>\n<summary>Reproduction on stock Xray 26.11.9 (676eaf6): 12 loopback HTTP requests</summary>\n\nTwo Xray processes, VLESS/TCP, no TLS, loopback only. Generate two distinct UUIDs for server clients with emails `alice` and `bob`. Use `blackhole` tagged `deny` first and two `freedom` outbounds A/B redirecting to separate local HTTP receivers. For this loopback test only, explicitly allow `127.0.0.1/32` in each `freedom` outbound's `finalRules`, then block everything else. Without this exception the initial local positive control timed out.\n\n```json\n[\n  {\"type\":\"field\",\"inboundTag\":[\"in\"],\"vlessRoute\":\"1001\",\"outboundTag\":\"A\"},\n  {\"type\":\"field\",\"inboundTag\":[\"in\"],\"vlessRoute\":\"1002\",\"outboundTag\":\"B\"},\n  {\"type\":\"field\",\"inboundTag\":[\"in\"],\"outboundTag\":\"deny\"}\n]\n```\n\nFor each account, use three client VLESS outbounds differing only in the third UUID group (`03e9`, `03ea`, `03eb`). Send one GET with a unique path through each via a dedicated local `dokodemo-door` TCP listener. Repeat after adding `\"user\":[\"alice\"]` to rule 1 and `\"user\":[\"bob\"]` to rule 2.\n\n| Server rules | User | 1001 | 1002 | 1003 |\n|---|---|---|---|---|\n| Route only | Alice | A | B | — |\n| Route only | Bob | A | B | — |\n| Route + user | Alice | A | — | — |\n| Route + user | Bob | — | B | — |\n\nA/B = matching path at that receiver and matching response. — = empty reply and no request at either receiver. This confirms existing routing behavior, not a bug or a test of the proposed field.\n\nA **separate integration run** on the same core used REALITY, TLS Vision, XHTTP, WebSocket and Hysteria2 ([route support](https://github.com/XTLS/Xray-core/pull/6375)). With static rules and no per-user match, 55/55 expected deliveries reached the intended exit; 0/35 negative attempts reached a receiver (old credentials, retired/unknown IDs, unavailable upstream). These were routing and authentication controls, not per-account route authorization.\n</details>\n"
-    },
-    {
-     "number": 7798,
-     "title": "macOS: process routing matches sockets whose port has its bytes swapped",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-27T21:49:17Z",
-     "updated_at": "2026-12-27T21:49:17Z",
-     "user": "behkha",
-     "url": "https://github.com/XTLS/Xray-core/issues/7798",
-     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nOn macOS, `process` rules can miss the right program or match a wrong one, because the lookup accepts a socket's port in both byte orders. From `common/net/find_process_darwin.go`, the same in v26.12.22 and in `main` (567dbc2):\n\n```go\nfunc darwinPortMatches(value int32, port uint16) bool {\n\traw := uint16(value)\n\treturn raw == port || darwinNtohs(raw) == port\n}\n```\n\nThe kernel reports `insi_lport` and `insi_fport` in network byte order only; lsof always runs them through `ntohs` ([source](https://sources.debian.org/src/lsof/4.91+dfsg-1/dialects/darwin/libproc/dsock.c)), and all 320 TCP and UDP sockets I opened to check this were reported that way. So `raw == port` only adds false matches. A lookup for port 13330 (0x3412) also matches a program on 4660 (0x1234), and one for 59668 (0xE914) matches whatever uses 5353 (0x14E9), such as a browser or an Electron app doing mDNS.\n\nWhat this does to `process` rules (each one reproduced with v26.12.22):\n\n- **TCP through a SOCKS or HTTP inbound, IP destination:** both programs match equally well, the lookup ends with `ambiguous process match`, and the rule is skipped. The steps below show this.\n- **The same with a domain, and UDP from an unconnected socket:** the local port alone decides, so whichever program comes first in the process list wins. That is usually the one started last, so if the other program started later, its rule is applied.\n- **If the right program has already closed its socket,** the wrong one is returned instead of `process not found`.\n\nWith a blocking rule, traffic of the blocked program can get out, and another program's can be blocked.\n\nIt is rare and looks random, because it depends on which ports happen to be in use. On my Mac (macOS 27.3, Apple silicon), `FindProcess` for UDP port 59668, which nobody was using, returned the Electron app that listens on 5353. At that moment, 7 of the 16384 ephemeral ports had such a twin for TCP through a local inbound, and 1 for UDP (counted without root, so only my own user's programs).\n\n**Suggested fix**\n\n```go\nreturn darwinNtohs(uint16(value)) == port\n```\n\n`newDarwinSocketInfo` in `find_process_darwin_test.go` writes ports in host byte order, which may be why both orders are accepted. It has to write `darwinNtohs(localPort)` and `darwinNtohs(remotePort)` instead, otherwise `TestDarwinSocketInfoMatchLevelFallbacks` and `TestDarwinSocketInfoMatchLevelIPv4Mapped` fail with the fix. With both changes, all tests in `common/net` pass.\n\n<details><summary>Regression test (fails on v26.12.22, passes with the fix)</summary>\n\n```go\nfunc TestFindProcessDarwinSwappedPort(t *testing.T) {\n\tconn, err := stdnet.ListenUDP(\"udp\", &stdnet.UDPAddr{IP: stdnet.ParseIP(\"127.0.0.1\")})\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tdefer conn.Close()\n\n\tport := uint16(conn.LocalAddr().(*stdnet.UDPAddr).Port)\n\tswapped := port<<8 | port>>8\n\tif swapped == port {\n\t\tt.Skip(\"this port is the same in both byte orders\")\n\t}\n\tif pid, _, _, err := FindProcess(\"udp\", \"127.0.0.1\", swapped, \"\", 0); err == nil && pid == os.Getpid() {\n\t\tt.Fatalf(\"the socket on port %d was found for port %d\", port, swapped)\n\t}\n}\n```\n\n</details>\n\n### Reproduction Method\n\nNo server and no root needed. 13330 is 0x3412, 4660 is 0x1234.\n\n1. Start Xray with the config below: `./xray run -c config.json`. It blocks everything from `curl`.\n2. Check that the rule works: `curl -x socks5://127.0.0.1:1080 --local-port 13331 http://1.1."
-    },
-    {
-     "number": 7796,
-     "title": "Add eBPF transparent proxy support for Linux",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-27T17:05:43Z",
-     "updated_at": "2026-12-27T20:37:59Z",
-     "user": "AcidSailor",
-     "url": "https://github.com/XTLS/Xray-core/pull/7796",
-     "body": "Adds an opt-in `\"tproxy\": \"ebpf\"` mode for dokodemo-door inbounds on Linux 6.6+.\n\nThe motivation is to simplify transparent proxy setups on routers and hosts with dynamically created interfaces, such as Docker bridges, without maintaining separate iptables/nftables TPROXY rules.\n\n```json\n\"sockopt\": {\n  \"tproxy\": \"ebpf\",\n  \"ebpfSettings\": {\n    \"interfaces\": [\"eth1\", \"br-*\", \"!br-dev*\"]\n  }\n}\n```\n\nUses TCX ingress and `bpf_sk_assign` to deliver forwarded TCP/UDP traffic to Xray, preserving original destinations. Xray manages interface attachments and policy routing automatically.\n\nExisting transparent proxy modes remain unchanged.\n\nTested in isolated Linux network namespaces and on a live router with multiple Docker bridges. [CI passed](https://github.com/AcidSailor/Xray-core/actions/runs/52121995402).\n\n🤖 Assisted with AI 🤖\n"
-    },
-    {
-     "number": 5964,
-     "title": "Add TLS spoof support",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-04-17T09:35:37Z",
-     "updated_at": "2026-12-27T20:34:23Z",
-     "user": "alipour66m",
-     "url": "https://github.com/XTLS/Xray-core/issues/5964",
-     "body": "Please Add outbound TLS [spoof](https://sing-box.sagernet.org/configuration/shared/tls/#spoof) and [spoof_method](https://sing-box.sagernet.org/configuration/shared/tls/#spoof_method) fields. When enabled, a forged ClientHello carrying a whitelisted SNI is sent before the real handshake to fool SNI-filtering middleboxes. Requires CAP_NET_RAW + CAP_NET_ADMIN or root on Linux and macOS, and Administrator privileges on Windows (ARM64 is not supported). IP-literal server names are rejected."
     }
    ],
    "comments": [
     {
+     "id": 8198511296,
+     "issue": 7208,
+     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
+     "created_at": "2026-12-29T20:13:56Z",
+     "user": "svlavr",
+     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-8198511296",
+     "body": "@RPRX, I'm doing everything I can to get the XDrive update ready. How much time do I have left before the release?"
+    },
+    {
+     "id": 8197260731,
+     "issue": 7816,
+     "issue_title": "[Feature Request] Support `vlessRoute` in VLESS outbound settings",
+     "created_at": "2026-12-29T19:27:15Z",
+     "user": "PMExtra",
+     "url": "https://github.com/XTLS/Xray-core/issues/7816#issuecomment-8197260731",
+     "body": "是的"
+    },
+    {
+     "id": 8196195643,
+     "issue": 7826,
+     "issue_title": "SOCKS, HTTP outbound: Fix broken downloads with dialerProxy to Freedom on Linux",
+     "created_at": "2026-12-29T18:48:42Z",
+     "user": "Fangliding",
+     "url": "https://github.com/XTLS/Xray-core/pull/7826#issuecomment-8196195643",
+     "body": "我直接删了这套机制算了"
+    },
+    {
+     "id": 8195814772,
+     "issue": 7659,
+     "issue_title": "XHTTP: h2 records on the wire compared to Chrome, WINDOW_UPDATE on every read and 8 KiB DATA",
+     "created_at": "2026-12-29T18:34:43Z",
+     "user": "4RH1T3CT0R7",
+     "url": "https://github.com/XTLS/Xray-core/issues/7659#issuecomment-8195814772",
+     "body": "@RPRX about the buffer with a reserve, i tried it on main to have numbers for you. buf.Size 16300 with a free space in front and behind, everything on one machine over a loopback, v26.12.22 before and after:\n\n```\n                       before        after\nXHTTP over REALITY     199 / 207     363 / 317  MiB/s down / up\nCPU, client + server   11.8          6.4        s per GiB\nWS, RAW + Vision       the same\n```\n\nthe only thing that gets worse is the memory of idle connections. one trap: changing only the constant makes it slower, because bytespool has powers of two and gives back a buffer only when cap is exactly buf.Size, so 16300 never returns to the pool. it's only a prototype, i won't open a PR for it, but i can test yours when you get to it\n"
+    },
+    {
+     "id": 8195790950,
+     "issue": 7812,
+     "issue_title": "Buffer UDP replies during temporary downstream stalls on Linux",
+     "created_at": "2026-12-29T18:33:50Z",
+     "user": "Fangliding",
+     "url": "https://github.com/XTLS/Xray-core/pull/7812#issuecomment-8195790950",
+     "body": "。。。。\r\n这属于UOT故有问题"
+    },
+    {
+     "id": 8195592640,
+     "issue": 7822,
+     "issue_title": "HTTP outbound: Fix refused CONNECT closing all other tunnels over h2",
+     "created_at": "2026-12-29T18:26:35Z",
+     "user": "Fangliding",
+     "url": "https://github.com/XTLS/Xray-core/pull/7822#issuecomment-8195592640",
+     "body": "这个功能都没人用也没doc过 以后可能需要重新考虑一下"
+    },
+    {
+     "id": 8195560647,
+     "issue": 7818,
+     "issue_title": "MASQUE client, gRPC transport: Use common/http2 instead of their own h2 and gRPC-Go",
+     "created_at": "2026-12-29T18:25:25Z",
+     "user": "4RH1T3CT0R7",
+     "url": "https://github.com/XTLS/Xray-core/pull/7818#issuecomment-8195560647",
+     "body": "done, all of #7824 is in this PR now\n"
+    },
+    {
+     "id": 8195495674,
+     "issue": 7824,
+     "issue_title": "gRPC transport: Use common/http2 and net/http instead of gRPC-Go",
+     "created_at": "2026-12-29T18:23:03Z",
+     "user": "RPRX",
+     "url": "https://github.com/XTLS/Xray-core/pull/7824#issuecomment-8195495674",
+     "body": "https://github.com/XTLS/Xray-core/pull/7818#issuecomment-8195454220"
+    },
+    {
+     "id": 8195454220,
+     "issue": 7818,
+     "issue_title": "MASQUE client, gRPC transport: Use common/http2 instead of their own h2 and gRPC-Go",
+     "created_at": "2026-12-29T18:21:32Z",
+     "user": "RPRX",
+     "url": "https://github.com/XTLS/Xray-core/pull/7818#issuecomment-8195454220",
+     "body": "@4RH1T3CT0R7 这个 PR 把 gRPC 的也实现了吧"
+    },
+    {
      "id": 8192771776,
      "issue": 7818,
-     "issue_title": "MASQUE client: Use common/http2, so its h2 and User-Agent follow the fingerprint",
+     "issue_title": "MASQUE client, gRPC transport: Use common/http2 instead of their own h2 and gRPC-Go",
      "created_at": "2026-12-29T16:46:52Z",
      "user": "4RH1T3CT0R7",
      "url": "https://github.com/XTLS/Xray-core/pull/7818#issuecomment-8192771776",
@@ -1023,7 +1128,7 @@
     {
      "id": 8192695828,
      "issue": 7818,
-     "issue_title": "MASQUE client: Use common/http2, so its h2 and User-Agent follow the fingerprint",
+     "issue_title": "MASQUE client, gRPC transport: Use common/http2 instead of their own h2 and gRPC-Go",
      "created_at": "2026-12-29T16:44:17Z",
      "user": "RPRX",
      "url": "https://github.com/XTLS/Xray-core/pull/7818#issuecomment-8192695828",
@@ -1568,348 +1673,6 @@
      "user": "RPRX",
      "url": "https://github.com/XTLS/Xray-core/pull/7768#issuecomment-8133638397",
      "body": "~~好的，下次不要再引用 huaweicloud 等中国厂商的文档了，换成 AWS 啥的~~"
-    },
-    {
-     "id": 8132642665,
-     "issue": 7797,
-     "issue_title": "Hysteria server: Close related QUIC resources when removing a user through API",
-     "created_at": "2026-12-27T23:00:12Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7797#issuecomment-8132642665",
-     "body": "~~如果 0-RTT 也发用户验证的话，可以实现 XHTTP/3 的那种多个 0-RTT 复用同一个 1-RTT 握手协商出的密钥、但里面用户不同~~\r\n\r\n等 Cloudflare 有了 h3 回源说不定真会这样干，毕竟 h2 都是 https://github.com/XTLS/Xray-core/issues/7719#issuecomment-7951481087 ，~~h3 回源有代理不可靠 UDP 的潜力但不重要~~"
-    },
-    {
-     "id": 8132511915,
-     "issue": 7797,
-     "issue_title": "Hysteria server: Close related QUIC resources when removing a user through API",
-     "created_at": "2026-12-27T22:53:02Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7797#issuecomment-8132511915",
-     "body": "不可能的 这是hy的未定义行为 人家根本没有为这种情况设计什么重发验证"
-    },
-    {
-     "id": 8132299495,
-     "issue": 7797,
-     "issue_title": "Hysteria server: Close related QUIC resources when removing a user through API",
-     "created_at": "2026-12-27T22:41:35Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7797#issuecomment-8132299495",
-     "body": "0-RTT 也是 HTTP 请求，我的意思是要不要重发一遍认证？~~不过代理不可靠 UDP 肯定会设计成复用认证，所以大概是都复用了~~"
-    },
-    {
-     "id": 8132138292,
-     "issue": 7797,
-     "issue_title": "Hysteria server: Close related QUIC resources when removing a user through API",
-     "created_at": "2026-12-27T22:33:05Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7797#issuecomment-8132138292",
-     "body": "hy的认证逻辑就是发个http请求来 确认没问题就认为整个连接可信 接受后续的proxy请求 验证只有一次 之前是proxy层拒绝请求 这样改就是关下面的连接"
-    },
-    {
-     "id": 8132068212,
-     "issue": 7208,
-     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
-     "created_at": "2026-12-27T22:29:25Z",
-     "user": "svlavr",
-     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-8132068212",
-     "body": "I found the main problem: rate adaptation and window synchronization cannot keep up with changes in traffic. Everything works well at a stable rate, but when small and large transfers alternate and the rate keeps changing, delays start to build up. I've moved away from the previous rate calculation and reworked window control around received bytes and timing. I'll post the first PR as a draft later today.\n\nRight after that, I'll post a second, experimental draft PR. The idea is to use Google Drive only for data transfer and Pub/Sub exclusively as a control channel for synchronization and acknowledgments. With an RTT of around 120 ms over Pub/Sub, the client and server can see each other's state much sooner. This could solve the main synchronization problem and significantly simplify the surrounding logic."
-    },
-    {
-     "id": 8131957604,
-     "issue": 7797,
-     "issue_title": "Hysteria server: Close related QUIC resources when removing a user through API",
-     "created_at": "2026-12-27T22:23:26Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7797#issuecomment-8131957604",
-     "body": "~~没人说 QUIC 一开始就能带前向安全 0-RTT，不然 VLESS Encryption 也那么设计了~~\r\n\r\n我的意思是毕竟 HTTP 层和 TLS（QUIC）是两层，我得确定它是只关掉了当前的 QUIC 连接还是整个 QUIC 资源\r\n\r\n这么说的话 0-RTT 时是复用 1-RTT 的 HTTP 认证了不用重发？那么就只能是关掉了整个 QUIC 资源"
-    },
-    {
-     "id": 8131860769,
-     "issue": 7797,
-     "issue_title": "Hysteria server: Close related QUIC resources when removing a user through API",
-     "created_at": "2026-12-27T22:18:23Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7797#issuecomment-8131860769",
-     "body": "QUIC做不到手都不握就0rtt 我记得我说过很多次吧\r\nhy2要用一个rtt初始化quic连接 一个rtt进行验证 后续0rtt都是h2那样复用复出来的 只不过它没有队头阻塞可以随便复用"
-    },
-    {
-     "id": 8131756044,
-     "issue": 7532,
-     "issue_title": "Finalmask: Add TURN (UDP-only for now)",
-     "created_at": "2026-12-27T22:13:00Z",
-     "user": "nix-julia",
-     "url": "https://github.com/XTLS/Xray-core/pull/7532#issuecomment-8131756044",
-     "body": "@CluvexStudio, could you add an Aether-style STUN opener to Xray’s `finalmask.udp`? Android users can use PattNG for Aether, but adding support directly to Xray would make it available to iOS clients as well."
-    },
-    {
-     "id": 8131669722,
-     "issue": 7797,
-     "issue_title": "Hysteria server: Close related QUIC resources when removing a user through API",
-     "created_at": "2026-12-27T22:08:33Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7797#issuecomment-8131669722",
-     "body": "我的意思是 QUIC 不是能 0-RTT 吗，Hy2 协议是每个 0-RTT 都认证一次还是？也就是说 HTTP 认证是单独的还是会被复用？"
-    },
-    {
-     "id": 8131649249,
-     "issue": 7797,
-     "issue_title": "Hysteria server: Close related QUIC resources when removing a user through API",
-     "created_at": "2026-12-27T22:07:32Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7797#issuecomment-8131649249",
-     "body": "你像grpc或者xhttp无聊可以在一个h2上开几个用户的请求"
-    },
-    {
-     "id": 8131640121,
-     "issue": 7797,
-     "issue_title": "Hysteria server: Close related QUIC resources when removing a user through API",
-     "created_at": "2026-12-27T22:07:04Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7797#issuecomment-8131640121",
-     "body": "因为auth是auth的这条quic连接"
-    },
-    {
-     "id": 8131628103,
-     "issue": 7797,
-     "issue_title": "Hysteria server: Close related QUIC resources when removing a user through API",
-     "created_at": "2026-12-27T22:06:29Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7797#issuecomment-8131628103",
-     "body": "@Fangliding 实现方式是关掉了整个 QUIC 资源吧？就是不能再搞出新的子 conn 了、只能开新 QUIC 从头开始，~~我得确定标题~~"
-    },
-    {
-     "id": 8131186038,
-     "issue": 7763,
-     "issue_title": "[Feature Request] Optional per-user authorization for vlessRoute IDs in VLESS and UUID-based Hysteria",
-     "created_at": "2026-12-27T21:43:18Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7763#issuecomment-8131186038",
-     "body": "~~因为是 MPL 所以改了得开源，虽然 AI 能洗~~，我还是认为完善 Xray-core 本身至少比 v2ray MIT 时代各种机场商业后端更顺眼 https://github.com/XTLS/Xray-core/pull/5844#issuecomment-4150066929\n\n~~如果完全不兼顾这种需求那么应当把用户相关 API 删了，这功能说白了完全自建的不咋会用到，但这样的话 Xray 就失去了广泛的服务端基本盘~~\n\n~~新协议可能更难推，甚至比如 trim X25519MLKEM768 继续大行其道，绷不绷得住~~"
-    },
-    {
-     "id": 8131163915,
-     "issue": 7797,
-     "issue_title": "Hysteria server: Close related QUIC resources when removing a user through API",
-     "created_at": "2026-12-27T21:42:11Z",
-     "user": "satanmaker",
-     "url": "https://github.com/XTLS/Xray-core/pull/7797#issuecomment-8131163915",
-     "body": "@Fangliding Thanks for the fix! I built and tested `1ac21f7c` without modifications.\n\nHysteria2 now correctly revokes access on user removal and restores it after re-adding the same credentials, without manually restarting or reconnecting clients.\n\nTested with Xray 26.11.9, Xray 26.12.22 and Mihomo 1.19.34:\n\n| Server | While removed | After re-add |\n|---|---:|---:|\n| v26.12.22 | 0/9 | 0/15 |\n| `1ac21f7c` | 0/9 | 15/15 |\n\nI also applied this exact patch on top of #7790 and tested two complete level-change cycles (`3 → 1 → 2 → 0 → 3`) with Xray 26.12.22 and Mihomo 1.19.34. All 76 checks passed, including 16/16 first permitted requests and zero unauthorized deliveries (0/34).\n\nVerified through actual HTTPS delivery on an isolated local setup.\n\nThis fully resolves my use case. Thanks again!"
-    },
-    {
-     "id": 8130900446,
-     "issue": 7171,
-     "issue_title": "TUN inbound: Add disableFakeICMP config option for pongs",
-     "created_at": "2026-12-27T21:28:29Z",
-     "user": "navidmafi",
-     "url": "https://github.com/XTLS/Xray-core/pull/7171#issuecomment-8130900446",
-     "body": "i thought it was gonna a 3 line change thus pushing on main. never doing that again. 😭\r\n\r\nif needed please close/reopen properly or shall I do that?"
-    },
-    {
-     "id": 8130892592,
-     "issue": 7763,
-     "issue_title": "[Feature Request] Optional per-user authorization for vlessRoute IDs in VLESS and UUID-based Hysteria",
-     "created_at": "2026-12-27T21:28:04Z",
-     "user": "satanmaker",
-     "url": "https://github.com/XTLS/Xray-core/issues/7763#issuecomment-8130892592",
-     "body": "@Fangliding Just to clarify, I don't run a VPN service, nor am I developing a commercial VPN product.\n\nI'm not insisting on implementing this functionality in any way. I fully understand how much work it would require and that VPN service providers aren't paying Xray developers to implement features for them.\n\nI was simply asking whether such functionality could be considered. If remove + add works reliably across protocols, that's perfectly fine for my use case.\n\nMy intention was to contribute by testing, identifying issues and providing reproducible results, not to create additional work for you.\n\nI appreciate the work you guys are doing."
-    },
-    {
-     "id": 8130797528,
-     "issue": 7763,
-     "issue_title": "[Feature Request] Optional per-user authorization for vlessRoute IDs in VLESS and UUID-based Hysteria",
-     "created_at": "2026-12-27T21:23:14Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/issues/7763#issuecomment-8130797528",
-     "body": "我是不知道为什么这些人要折磨core 随便让AI把xray的协议实现抄走 后面各种监控管理随便插桩"
-    },
-    {
-     "id": 8130693960,
-     "issue": 7763,
-     "issue_title": "[Feature Request] Optional per-user authorization for vlessRoute IDs in VLESS and UUID-based Hysteria",
-     "created_at": "2026-12-27T21:17:57Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7763#issuecomment-8130693960",
-     "body": "~~下个月重构 API 时 https://github.com/XTLS/Xray-core/pull/7543 再说~~"
-    },
-    {
-     "id": 8130679046,
-     "issue": 7763,
-     "issue_title": "[Feature Request] Optional per-user authorization for vlessRoute IDs in VLESS and UUID-based Hysteria",
-     "created_at": "2026-12-27T21:17:10Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/issues/7763#issuecomment-8130679046",
-     "body": "加update又要改所有usermanger的接口 就为了这个有病的需求"
-    },
-    {
-     "id": 8130652820,
-     "issue": 7763,
-     "issue_title": "[Feature Request] Optional per-user authorization for vlessRoute IDs in VLESS and UUID-based Hysteria",
-     "created_at": "2026-12-27T21:15:48Z",
-     "user": "satanmaker",
-     "url": "https://github.com/XTLS/Xray-core/issues/7763#issuecomment-8130652820",
-     "body": "@RPRX @Fangliding Agreed, closing the authenticated QUIC connection specifically for Hysteria2 worked in [our earlier remove + add experiment](https://github.com/XTLS/Xray-core/issues/7763#issuecomment-8119761592).\n\nThere are two reasons to remove and re-add a user:\n\n1. **Updating an existing user** when a plan change affects their level or permitted routes. `HandlerService` has no dedicated `UpdateUserOperation`, and VLESS rejects duplicate emails.\n2. **Subscription expiration and renewal** with the same credentials, even when the level never changes.\n\nCan we skip removal for a level change? On `4392a904`, Hysteria2 accepted `AddUserOperation` alone with the same credentials. `GetInboundUsers` showed one user with the new level, but clients connected at level 3 kept their original permissions:\n\n| Level confirmed via API | Clients connected since level 3 | Fresh clients |\n|---|---|---|\n| 3 → 1 (direct only) | Both routes | Direct only |\n| 1 → 2 (cascade only) | Both routes | Cascade only |\n| 2 → 0 (deny both in this setup) | Both routes | Neither |\n\nBoth routes still worked after 12 seconds at level 0. Conversely, clients connected at level 0 remained blocked after the change back to 3 (0/4 requests delivered). I verified HTTPS delivery at two local receivers with Xray 26.12.22 and Mihomo 1.19.34.\n\nWould you consider an explicit user update operation that ensures new requests on existing connections cannot retain outdated permissions?"
-    },
-    {
-     "id": 8130297149,
-     "issue": 7763,
-     "issue_title": "[Feature Request] Optional per-user authorization for vlessRoute IDs in VLESS and UUID-based Hysteria",
-     "created_at": "2026-12-27T20:57:28Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7763#issuecomment-8130297149",
-     "body": "或者像 Hy2 这种不过 CDN 的直接关掉整个 QUIC 资源也不是不行，~~只是万一以后有能过 CDN 的传输层认证就不适用~~，你开个合适的 PR 吧"
-    },
-    {
-     "id": 8130238623,
-     "issue": 7763,
-     "issue_title": "[Feature Request] Optional per-user authorization for vlessRoute IDs in VLESS and UUID-based Hysteria",
-     "created_at": "2026-12-27T20:54:22Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7763#issuecomment-8130238623",
-     "body": "~~因为要实现改 level，或者或许改 level 不需要把用户删了又加？~~"
-    },
-    {
-     "id": 8130208953,
-     "issue": 7763,
-     "issue_title": "[Feature Request] Optional per-user authorization for vlessRoute IDs in VLESS and UUID-based Hysteria",
-     "created_at": "2026-12-27T20:52:48Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/issues/7763#issuecomment-8130208953",
-     "body": "是hy2传输和proxy硬要分开授权又耦合的结果 但是我不知道这群人把用户加了又删是何意味"
-    },
-    {
-     "id": 8130180912,
-     "issue": 7208,
-     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
-     "created_at": "2026-12-27T20:51:21Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-8130180912",
-     "body": "~~@svlavr 这次我们的时间又不多了，尽快开 PR 吧~~"
-    },
-    {
-     "id": 8130134277,
-     "issue": 7763,
-     "issue_title": "[Feature Request] Optional per-user authorization for vlessRoute IDs in VLESS and UUID-based Hysteria",
-     "created_at": "2026-12-27T20:48:55Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7763#issuecomment-8130134277",
-     "body": "v26.12.22 整体上实现了~~机场想要的“移除用户的同时关掉连接”~~ 但可能存在些问题，这么看的话该问题是 https://github.com/XTLS/Xray-core/pull/7545 引入的而不是后面的架构重构\n\n@Fangliding 开个独立 PR 来修复吧，~~其它把认证放传输层的也可能有该问题~~"
-    },
-    {
-     "id": 8130001580,
-     "issue": 7700,
-     "issue_title": "XDRIVE transport: Add \"sql\" backend for PostgreSQL and MySQL",
-     "created_at": "2026-12-27T20:41:55Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7700#issuecomment-8130001580",
-     "body": "@handgpt "
-    },
-    {
-     "id": 8129949583,
-     "issue": 7763,
-     "issue_title": "[Feature Request] Optional per-user authorization for vlessRoute IDs in VLESS and UUID-based Hysteria",
-     "created_at": "2026-12-27T20:39:09Z",
-     "user": "satanmaker",
-     "url": "https://github.com/XTLS/Xray-core/issues/7763#issuecomment-8129949583",
-     "body": "@RPRX Not quite. On the **v26.11.9 server**, the running Hysteria2 clients never lost access: new HTTPS requests still reached the receiver **while the account was absent**. Fresh clients could not connect. On **v26.12.22**, removal stopped access, but re-adding the same credentials did not restore it until I restarted the clients.\n\nI reproduced the change across #7545 and its immediate parent. Successful HTTPS requests per server build, with clients kept running:\n\n| Server | Account absent | After re-add |\n|---|---:|---:|\n| v26.11.9 and `9e4260f6` (parent) | 6/6 | 15/15 |\n| `760df396` (#7545) and v26.12.22 | 0/6 | 0/15 |\n\nI verified removal and re-addition via `HandlerService` on an isolated local setup with Xray 26.11.9, Xray 26.12.22 and Mihomo 1.19.34. No `userLevel` rules. The same difference held when I re-added the account **without sending any request during the gap**.\n\nI agree about shared HTTP/2 connections. My experimental patch only closes the QUIC connection authenticated by the Hysteria2 inbound, not shared XHTTP connections."
-    },
-    {
-     "id": 8129927271,
-     "issue": 7796,
-     "issue_title": "Add eBPF transparent proxy support for Linux",
-     "created_at": "2026-12-27T20:37:59Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7796#issuecomment-8129927271",
-     "body": "把代码发出来给有需要的人参考当然是可以的，但目前来说合入这个 PR 的成本收益不匹配，~~如果 Windows 也能用则可以考虑~~"
-    },
-    {
-     "id": 8129858054,
-     "issue": 6103,
-     "issue_title": "TLS : tls spoofing",
-     "created_at": "2026-12-27T20:34:22Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/6103#issuecomment-8129858054",
-     "body": "~~bonus 有点阴阳怪气了~~，Xray 的开发要考虑整个 core 的后续维护，而不是谁都把想要的特性一股脑往里塞最后没法维护，自己的 fork 不考虑这些当然随便加什么都行，事实上 @patterniha 的 fork 早就加了这个功能，~~但这种 trick 往往也存活不了多久~~\r\n\r\n我们没有反对 Xray-core 可以有在 Windows 上修改 raw 包的能力，只是这个 PR 确实存在很多问题需要改掉，上面已经说过了\r\n\r\nhttps://github.com/XTLS/Xray-core/pull/7796#issuecomment-8127315693 Windivert 有实现 Windows TPROXY 的潜力所以可以像 Wintun 一样引入，@patterniha 你来接手这个 PR 吧"
-    },
-    {
-     "id": 8129402994,
-     "issue": 7790,
-     "issue_title": "Routing: Add `userLevel` (uint16 like `port` and `vlessRoute`); Remove useless interfaces as well",
-     "created_at": "2026-12-27T20:10:41Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7790#issuecomment-8129402994",
-     "body": "@Jasper344612 问题只剩修一下 https://github.com/XTLS/Xray-core/issues/7763#issuecomment-8129380376 ，~~最小修复即可~~"
-    },
-    {
-     "id": 8129380376,
-     "issue": 7763,
-     "issue_title": "[Feature Request] Optional per-user authorization for vlessRoute IDs in VLESS and UUID-based Hysteria",
-     "created_at": "2026-12-27T20:09:30Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7763#issuecomment-8129380376",
-     "body": "这个属于“传输层派生出子连接入站”的情况，我想了下顺便关闭整个底层连接的话可能影响 XHTTP 过 CDN 回源的 h2 聚合 https://github.com/XTLS/Xray-core/issues/7719#issuecomment-7951481087\n\n> This still looks consistent with an existing QUIC connection retaining the cancelled account\n\n刚看到你的 patch，我没看过 Hy2 入站那个传输层认证机制，你的意思是 v26.11.9 服务端是正常的吗，确实需要修一下"
-    },
-    {
-     "id": 8128509701,
-     "issue": 7763,
-     "issue_title": "[Feature Request] Optional per-user authorization for vlessRoute IDs in VLESS and UUID-based Hysteria",
-     "created_at": "2026-12-27T19:24:09Z",
-     "user": "satanmaker",
-     "url": "https://github.com/XTLS/Xray-core/issues/7763#issuecomment-8128509701",
-     "body": "@RPRX Thanks! I retested [4392a904](https://github.com/XTLS/Xray-core/commit/4392a904272e5d2e69f344664cfa47cc1a05a16d) unmodified on two VPSs. **Both unmodified commits (`ad1faa9` and `4392a904`) showed the same Hysteria2 failure:** after removing and re-adding the account, allowed routes failed until I restarted the clients. On `4392a904`, I confirmed this even with the official Xray v26.12.22 client. At `3 → 1`, even the direct route (which bypasses the cascade exit) stopped working. Waiting 12 seconds didn't help. Restarting only the clients restored access.\n\nI ran the same setup twice: Xray v26.11.9, then v26.12.22, each alongside Mihomo v1.19.34. The cascade exit stayed on v26.11.9. Each run used two cycles of `3 → 1 → 2 → 0 → 3` via HandlerService (remove and re-add identical credentials). Routing stayed fixed: direct `userLevel: \"1,3\"`, cascade `\"2-3\"`, each ANDed with its own `vlessRoute`, otherwise deny. Panel reconciliation was paused. **90/90 API read-backs** confirmed the expected level and identity across all five inbounds. The entry core PID stayed unchanged within each run.\n\n**Hysteria2 results on unmodified `4392a904`, per client, per run** (identical for both Xray versions and Mihomo):\n\n| HTTPS requests | Reached expected exit |\n|---|---:|\n| First allowed request after replacement, client still running | 0/8 |\n| Immediate repeat | 0/8 |\n| After another 12 s at level 1 | 0/1 |\n| Before updates or after client restart | 8/8 |\n\nAcross 632 HTTPS requests in both runs, Cloudflare Trace confirmed the expected exit for 254/256 allowed VLESS requests (two isolated WebSocket failures). No forbidden request reached an exit (0/276). I also reproduced the Hysteria2 symptom locally without GoWave, NGINX or a second VPS.\n\nThis still looks consistent with an existing QUIC connection retaining the cancelled account, rather than a `userLevel` matcher bug. **Only my locally patched build of `ad1faa9` recovered without client restarts.** With the experimental connection-close patch from my previous comment, **16/16** first allowed requests succeeded across both clients. That patch was not part of either upstream commit. Would you prefer a separate Hysteria2 issue? Happy to test another revision.\n"
-    },
-    {
-     "id": 8128491984,
-     "issue": 7796,
-     "issue_title": "Add eBPF transparent proxy support for Linux",
-     "created_at": "2026-12-27T19:23:13Z",
-     "user": "AcidSailor",
-     "url": "https://github.com/XTLS/Xray-core/pull/7796#issuecomment-8128491984",
-     "body": "Производительность никогда не была ни проблемой, ни мотивацией.\n\nХотелось избавиться от необходимости вручную поддерживать кучу правил iptables и маршрутизации, как в [официальном гайде по настройке TPROXY](https://xtls.github.io/en/document/level-2/tproxy.html), особенно когда у тебя постоянно появляются и исчезают сетевые интерфейсы, например Docker bridges.\n\nПо поводу отсутствия человеческого ревью — я несколько месяцев разрабатывал, ревьюил и тестировал эту реализацию под свои нужды. Сейчас она работает на моём домашнем роутере.\n\nЧто касается 4k строк — больше половины из них тесты, ещё ~450 строк сгенерированного Go-кода. Я также специально разбил PR на 27 коммитов по 200 изменённых строк максимум, чтобы было удобнее ревьюить.\n\nПопадание в апстрим изначально не было целью. Просто подумал, что это может пригодиться и кому-то ещё.\n\nВпрочем, я понимаю, если поддержка этой функциональности для проекта того не стоит.\n\nСпасибо за уделённое время.\n"
-    },
-    {
-     "id": 8127315693,
-     "issue": 7796,
-     "issue_title": "Add eBPF transparent proxy support for Linux",
-     "created_at": "2026-12-27T18:23:10Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7796#issuecomment-8127315693",
-     "body": "查到了 WFP 改包的操作需要驱动比如 windivert https://github.com/XTLS/Xray-core/pull/6103#issuecomment-7910748027 ，@patterniha 那个 fork 应该已经有 windivert 了可以试试"
-    },
-    {
-     "id": 8127070945,
-     "issue": 7796,
-     "issue_title": "Add eBPF transparent proxy support for Linux",
-     "created_at": "2026-12-27T18:11:01Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7796#issuecomment-8127070945",
-     "body": "~~找到了询问 WFP TPROXY 的 link https://github.com/XTLS/Xray-core/pull/6853#issuecomment-5903181166 不过该问题并没有被回答~~"
-    },
-    {
-     "id": 8126941850,
-     "issue": 7796,
-     "issue_title": "Add eBPF transparent proxy support for Linux",
-     "created_at": "2026-12-27T18:04:34Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7796#issuecomment-8126941850",
-     "body": "？四千行又是 .c 又是 .o 的就为了拿 eBPF 做到和 TPROXY 同样的事，大炮打蚊子说是，实际性能还差不多 https://github.com/XTLS/Xray-core/discussions/5511\r\n\r\nhttps://github.com/XTLS/Xray-core/pull/5464#issuecomment-3686027085 如果是 Windows 还可以考虑不过 WFP 为啥不能搞透明代理 @patterniha ，~~虽然我记得几个月前问过~~"
-    },
-    {
-     "id": 8126886327,
-     "issue": 7796,
-     "issue_title": "Add eBPF transparent proxy support for Linux",
-     "created_at": "2026-12-27T18:01:51Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7796#issuecomment-8126886327",
-     "body": "侵入性太大很明显没有被人类检查过"
-    },
-    {
-     "id": 8126427797,
-     "issue": 7763,
-     "issue_title": "[Feature Request] Optional per-user authorization for vlessRoute IDs in VLESS and UUID-based Hysteria",
-     "created_at": "2026-12-27T17:38:40Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/issues/7763#issuecomment-8126427797",
-     "body": "我不确定是不是那个 PR 当时的版本改了其它的什么导致的问题，测试 https://github.com/XTLS/Xray-core/pull/7790/commits/4392a904272e5d2e69f344664cfa47cc1a05a16d"
     }
    ]
   },
@@ -2079,72 +1842,6 @@
      "user": "alloploha",
      "url": "https://github.com/amnezia-vpn/amnezia-client/issues/2535",
      "body": "В процессе работы с проектом заметила, что новые issues, как правило, остаются без ответа.\n\nХотела уточнить, поддерживается ли сейчас репозиторий активно и обрабатываются ли входящие обращения. Если да, было бы полезно понимать примерные сроки реакции.\n\nЕсли в данный момент сопровождение ограничено или приостановлено, возможно, имеет смысл указать это в README, чтобы задать корректные ожидания и избежать дублирующих обращений.\n\nСпасибо за проделанную работу - проект оказался полезным."
-    },
-    {
-     "number": 3210,
-     "title": "fix(xray): preserve custom server settings during in-place updates",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-09-24T12:35:32Z",
-     "updated_at": "2026-12-27T21:04:33Z",
-     "user": "izhddm",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3210",
-     "body": "This builds on #3209. The additional changes are in [the diff on top of that branch](https://github.com/izhddm/amnezia-client/compare/df35d425...bac65254).\n\n#3006 keeps the client list. When an existing Xray installation can be updated in place, regenerating the rest of the server JSON can still drop custom routing, extra inbounds and outbounds. This change uses the downloaded JSON as the starting point for that update. New installations keep the normal generator.\n\nFor Reality, update the destination and primary name while retaining additional names, short IDs and custom options. Switching security or transport removes obsolete blocks. The XHTTP, TLS and KCP blocks themselves still come from the generator.\n\nQt tests cover routing, extra inbounds and outbounds, repeated saves, Reality settings and switching from XHTTP with Reality to raw TCP with TLS. The fingerprint tests now start from an explicit Chrome preset so selecting Firefox exercises a real edit even after the default changed. I ran the generator and model tests and the local Xray core checks. The live VPS suite was skipped."
-    },
-    {
-     "number": 3209,
-     "title": "fix(xray): issue new client profiles from current server settings",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-09-24T11:47:52Z",
-     "updated_at": "2026-12-27T21:04:29Z",
-     "user": "izhddm",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3209",
-     "body": "If one admin device changes the server and another issues a profile from stale settings, the new profile can point to the wrong port or use the wrong transport and security settings. This is the profile creation case from #2958.\n\nOn append, read the first VLESS inbound from the downloaded server configuration before resolving flow and Reality keys. Return the resulting profile directly so the caller doesn't rebuild it from the old cache. Device settings such as the fingerprint stay local.\n\nA quoted port previously turned into zero. The parser now accepts a single numeric port as a number or string and rejects an invalid port or a different first inbound protocol before updating the cached settings.\n\nI reproduced the zero port in a Qt test and checked that a stale profile gets the remote port, XHTTP, Reality and SNI while retaining the device fingerprint. Invalid inputs are covered as well. I haven't run this revision against a live server with two admin devices."
-    },
-    {
-     "number": 3208,
-     "title": "fix(xray): update legacy freedom outbounds when adding a client",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-09-24T10:01:48Z",
-     "updated_at": "2026-12-27T21:04:24Z",
-     "user": "izhddm",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3208",
-     "body": "#3525 already adds the AmneziaDNS rule to newly generated Xray configurations. Older installations can still have a bare `{\"protocol\":\"freedom\"}` outbound. Adding a client updates the existing JSON and skips the new defaults in that case.\n\nThis reuses the same default outbound when updating the client list. Only an exact match for the old bare object is replaced. A tag, settings or any other custom fields keep the outbound intact.\n\nThe regression test writes the client list twice and checks the order, a separate blackhole outbound, a tagged freedom outbound and custom final rules. It passes locally with Qt 6.10.3. Related to #3148."
-    },
-    {
-     "number": 3211,
-     "title": "fix(import): keep the DNS server from a WireGuard config with one address",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-09-24T12:40:05Z",
-     "updated_at": "2026-12-27T21:04:20Z",
-     "user": "izhddm",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3211",
-     "body": "Fixes #2481\n\nA WireGuard or AmneziaWG config with one IPv4 resolver could silently fall back to the app's DNS pair. This reads the DNS value from the parsed config and keeps the first two valid IPv4 addresses. With a single resolver, both slots use it so the app doesn't supply a different secondary resolver. IPv6 entries and search domains are skipped.\n\nThe [inline comment case](https://github.com/amnezia-vpn/amnezia-client/pull/3211#issuecomment-8046417495) reproduced with the earlier revision. The parser now strips everything from the first `#` before splitting on commas. That also keeps addresses inside the comment out of the resolver list.\n\nAll eight rows of the WireGuard DNS import test pass, including a single resolver with a comment, a pair with a comment, and a comment containing more addresses."
-    },
-    {
-     "number": 3201,
-     "title": "fix(awg-go): build amneziawg-go with a runtime that counts suspended time",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-09-23T08:19:27Z",
-     "updated_at": "2026-12-27T21:04:17Z",
-     "user": "izhddm",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/pull/3201",
-     "body": "After a long suspend, the desktop AWG process can keep using a session that the other peer has already expired. The Go clocks used here stop during sleep on Linux and macOS. This affects the userspace binary, including the macOS path without the network extension.\n\nThe Conan recipe copies the Go toolchain into its own build directory and applies Jason Donenfeld's runtime patches from wireguard-android and wireguard-apple there. It sets `GOROOT` and `GOTOOLCHAIN=local` for the AWG build. The shared Go package stays untouched.\n\nWith Go 1.27.1, Conan rejected the Darwin hunk even when building for Linux because the recipe applies both patches. I reproduced that failure, updated the hunk and built `awg-go/3.1.20261221` on Linux x86-64. Both patches applied. The resulting `runtime.nanotime1` uses clock ID 7 (`CLOCK_BOOTTIME`). I haven't built this revision on macOS or tested a full suspend cycle with it.\n\nEarlier checks with Go 1.26.0 covered Linux and Darwin on amd64 and arm64. The Darwin binaries used `mach_continuous_time`. A separate Android arm64 suspend check with that earlier runtime counted time asleep. The earlier AWG test run had the same `TestAWGDevicePing` failure with stock and patched Go.\n\nRelated to #3186. The Android toolchain selection issue is handled separately in amnezia-vpn/amneziawg-android#108."
-    },
-    {
-     "number": 3656,
-     "title": "Feature: устойчивость к задержкам и потерям пакетов",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-27T19:50:50Z",
-     "updated_at": "2026-12-27T19:51:33Z",
-     "user": "EternalBlueInfinity",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3656",
-     "body": "Хотелось бы иметь возможность использовать VPN в том числе через сети, в которых могут происходить потери пакетов и задержки.\n\nИзучение вопроса привело к тому, что большая часть протоколов с FEC сделаны либо поверх QUIC, либо маскируются под него. Из совместимых с WireGuard и AmneziaWG нашёл только реализацию в отдельной библиотеке:\nhttps://github.com/ivlev-dev/umbravpn\n\nПросьба рассмотреть возможность добавления такой фичи в одной из следующих версий протокола AmneziaWG."
     }
    ],
    "comments": [
@@ -2233,6 +1930,39 @@
   },
   "apernet/hysteria": {
    "issues": [
+    {
+     "number": 1768,
+     "title": "fix(client): parse a share URI before setting up Mimic",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-12-26T10:01:37Z",
+     "updated_at": "2026-12-29T20:04:35Z",
+     "user": "PettingFishV",
+     "url": "https://github.com/HyNetworks/hysteria/pull/1768",
+     "body": "`hysteria client` fails to start when Mimic is enabled and `server` is a share URI (`hysteria2://...` or `hy2://...`):\n\n```\nlookup hysteria2://pw@127.0.0.1:8443/: ...\n```\n\n`runClient` calls `validateMimic` / `startMimic` before `Config()`, so they see the whole URI instead of `host:port`. It also means the port hopping check passes for a URI with a port range. `ping` and `speedtest` call `Config()` first and don't have this problem.\n\nThe fix calls `parseURI` in `validateMimic` when Mimic is enabled. Calling it again later in `Config()` is harmless, since a plain `host:port` is left alone.\n\nTesting (Windows):\n- The two new tests fail without the change and pass with it. The error above is from the first one.\n- `go test ./cmd` passes and `go vet ./cmd` is clean. In `go test ./...` for `app`, `internal/proxymux` and `internal/socks5` fail here because Windows refuses to bind ports 11080-11083; neither package imports `cmd`.\n- I did not run Mimic itself (it needs Linux).\n\nAI disclosure: this change was written with Claude Code.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+    },
+    {
+     "number": 1755,
+     "title": "BBR: STARTUP ends on the receiver's ACK stream (app-limited check against its own BDP)",
+     "is_pr": false,
+     "state": "closed",
+     "created_at": "2026-12-17T06:03:14Z",
+     "updated_at": "2026-12-29T19:31:28Z",
+     "user": "hdkhosravian",
+     "url": "https://github.com/HyNetworks/hysteria/issues/1755",
+     "body": "**Describe the bug**\n\n`core/internal/congestion/bbr/bbr_sender.go` can leave STARTUP on the receiver's own ACK stream.\n\n- `maybeAppLimited()` flags a sample as app-limited only when `bytesInFlight < getTargetCongestionWindow(1)`, i.e. below 1 × BDP. That BDP comes from the sender's own estimate.\n- While the peer is sending, this side sends only ACK/flow-control frames at a steady low rate (about 0.4 Mbit/s). That trickle fills its own tiny BDP, so the samples are not app-limited.\n- `checkIfFullBandwidthReached()` sees no growth and STARTUP ends with the estimate at the ACK rate.\n\nThe next transfer in that direction then starts in PROBE_BW at about 0.4 Mbit/s: an upload after a download, or the server's download after an upload. Under random loss plus delay variation, the loss-cut 1.25 probes regrow it slowly. In our runs it took about 30 s to reach full speed.\n\nThis looks like one cause of #1180 (\"hysteria bbr hates jitter\").\n\n**To Reproduce**\n\nTwo network namespaces over a veth pair, with netem on both ends:\n`netem delay 50ms 20ms loss 3% rate 400mbit limit 100000`\n\n`rate` keeps packets in order. The large `limit` matters: the default 1000-packet queue drops UDP on the sending host.\n\nPer run: a fresh connection, a 12 s upload, then a 12 s download (or the reverse). In about 1 in 5 runs, the direction that was idle first stayed at 2-7 Mbit/s for the whole phase. Normal runs reached 113-155 Mbit/s. At ≤ 1 % loss: 0 of 24 runs bad.\n\nWe measured with Xray-core v26.11.9, whose `bbr_sender.go` is a byte-identical copy of this repo's file (synced from v2.12.2, unchanged on master). Full details, configs and a state trace: XTLS/Xray-core#7678.\n\n**Expected behavior**\n\nSTARTUP should end only when the sender actually uses its window, not while it only acknowledges the peer's data.\n\n**Proposed fix** (XTLS/Xray-core#7679, applies here unchanged): while `!isAtFullBandwidth`, use `target = max(target, congestionWindow/2)` in `maybeAppLimited()`. It comes with a unit test that fails before the fix and passes after. Result: 0 of 35 runs bad at 3 % loss + 20 ms jitter, and no change on clean, high-RTT, pure-loss or bottleneck paths. I can open the same PR here if you want it.\n\n**Logs**\n\nNothing in normal logs. With `HYSTERIA_BBR_DEBUG=1` plus a 250 ms state line:\n```\nmode=STARTUP inflight=4615 bw=367 Kbps applim=false\nPhase: DRAIN -> PROBE_BW  bw=422 Kbps\n```\n\n**Device and Operating System**\n\nLinux x86-64 (Ubuntu 24.04 containers), lab only.\n\n**Additional context**\n\nMihomo's `transport/tuic/congestion_v2` has the same `maybeAppLimited`.\n"
+    },
+    {
+     "number": 1764,
+     "title": "fix(bbr): don't leave STARTUP while only sending ACKs",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-12-24T22:11:15Z",
+     "updated_at": "2026-12-29T19:31:27Z",
+     "user": "tobyxdd",
+     "url": "https://github.com/HyNetworks/hysteria/pull/1764",
+     "body": "Fixes #1755\n\nWhile the peer is sending, this side only sends ACKs plus a few PINGs and window updates. That trickle fills its own tiny BDP, so STARTUP ends at the ACK rate and the next transfer in that direction starts very slowly.\n\nIn STARTUP, the connection now counts as app-limited while it has mostly sent ACKs over the last two rounds, unless its window is full. A side that is mostly sending data behaves as before.\n\nThe fix proposed in the issue (require half the window in flight) also applies to data senders, and some of them then never leave STARTUP:\n\n| | Before | Half window | This PR |\n|---|---|---|---|\n| Slow upload after a download, on the path from the issue | 4 of 28 runs | 0 of 28 | 0 of 28 |\n| 35 KB messages, 30/s, over 50 Mbps with 10 ms RTT and a 16 KB policer: median loss | 0.3% | 21% | 0.3% |\n| Upload through a 0.5-1 Mbps policer after light traffic, with a 10% higher RTT while connecting: stuck at ~90% loss | 0 of 16 runs | 13 of 16 | 0 of 16 |\n\nMeasured between two network namespaces with netem and policers.\n\nA bulk transfer after a light data stream still starts slowly, as before.\n"
+    },
     {
      "number": 1769,
      "title": "perf(obfs): enable quic-go UDP fast path for obfuscated connections",

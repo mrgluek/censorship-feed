@@ -1,6 +1,6 @@
 {
- "generated_at": "2026-12-31T17:11:09Z",
- "since": "2026-12-29T17:11:09Z",
+ "generated_at": "2026-12-31T23:36:29Z",
+ "since": "2026-12-29T23:36:29Z",
  "repos": {
   "net4people/bbs": {
    "issues": [],
@@ -22,28 +22,6 @@
      "user": "Krivich1337",
      "url": "https://github.com/PurpleI2P/i2pd/issues/2733",
      "body": "Microsoft Defender flags the i2pd build for Windows 10 x64 with the error “Trojan:Win32/Kepavll!rfn”\nVirusTotal reports a similar issue\n\nhttps://www.virustotal.com/gui/file/973abdd5793e05cd21171ee701f3e2603d756543872dfb81d0a5c2d1a3ff3fb3\n\n<img width=\"2880\" height=\"1800\" alt=\"изображение\" src=\"https://github.com/user-attachments/assets/d122ffd4-b775-4b1f-8609-e6c07f96234e\" />"
-    },
-    {
-     "number": 2732,
-     "title": "Lock streams mutex when deleting a stream by id",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-29T22:16:09Z",
-     "updated_at": "2026-12-29T22:17:11Z",
-     "user": "pobregat0",
-     "url": "https://github.com/PurpleI2P/i2pd/pull/2732",
-     "body": "StreamingDestination::DeleteStream(uint32_t) looked up m_Streams without holding m_StreamsMutex, while every other access to the map takes it. It is called from the web console killstream handler (HTTPServer.cpp), which runs on the HTTP server thread and races the destination's service thread doing emplace/erase on the unordered_map.\n\nHold m_StreamsMutex for the lookup and copy, released before the post so the inner DeleteStream(shared_ptr) can take the mutex without deadlock.\n"
-    },
-    {
-     "number": 2731,
-     "title": "Handle file operation errors in netdb and peer profiles",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-29T21:45:15Z",
-     "updated_at": "2026-12-29T21:54:27Z",
-     "user": "pobregat0",
-     "url": "https://github.com/PurpleI2P/i2pd/pull/2731",
-     "body": "File operations in the netdb and peer-profile persisting threads used throwing std::filesystem overloads (exists/remove, recursive_directory_iterator). A transient OS error (reported on Windows as \"Не найден указанный модуль\") threw std::filesystem_error, which was captured by the std::future and rethrown at get() in the NetDb run loop, surfacing as an opaque \"NetDb: Runtime exception\" and aborting the management cycle.\n\nUse the error_code overloads for these operations and check the write result in RouterInfo::SaveToFile (it returned true even on a failed write), logging the path and error. A bad file is now logged and skipped instead of throwing out of the persisting thread.\n"
     }
    ],
    "comments": []
@@ -54,6 +32,61 @@
   },
   "XTLS/Xray-core": {
    "issues": [
+    {
+     "number": 7852,
+     "title": "Routing: Fix macOS process port byte-order matching",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-31T23:24:27Z",
+     "updated_at": "2026-12-31T23:24:27Z",
+     "user": "lorenzozanee",
+     "url": "https://github.com/XTLS/Xray-core/pull/7852",
+     "body": "Fixes #7798\n\nDarwin libproc reports `insi_lport`/`insi_fport` in network byte order only, as lsof's `dialects/darwin/libproc/dsock.c` does with `ntohs`. `darwinPortMatches` also accepted the raw value as a host-order port, so a socket on port 13330 (`0x3412`) matched port 4660 (`0x1234`) and port 59668 (`0xE914`) matched mDNS 5353 (`0x14E9`), causing `ambiguous process match` or wrong process attribution in `process` routing rules.\n\n- `common/net/find_process_darwin.go`: compare only `darwinNtohs(uint16(value)) == port`.\n- `common/net/find_process_darwin_test.go`: write `newDarwinSocketInfo` ports in network byte order and add `TestFindProcessDarwinSwappedPort` and `TestDarwinPortMatches`.\n\nVerification: `go test -v -count=1 ./common/net`, `CGO_ENABLED=0 GOOS=darwin GOARCH={arm64,amd64} go test -c ./common/net`, `CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go vet ./common/net`, `go run ./infra/vformat/main.go -mode check -pwd ./`, `go run ./infra/vprotogen/main.go -mode check -pwd ./`, and `git diff --check` all pass. A base-failing/fixed-passing byte-order regression harness confirms the invariant; native macOS `FindProcess` execution is covered by upstream `macos-latest` CI."
+    },
+    {
+     "number": 7850,
+     "title": "mKCP: add opt-in LDPC and RaptorQ forward error correction",
+     "is_pr": true,
+     "state": "closed",
+     "created_at": "2026-12-31T17:51:20Z",
+     "updated_at": "2026-12-31T21:56:59Z",
+     "user": "n-yarvex",
+     "url": "https://github.com/XTLS/Xray-core/pull/7850",
+     "body": "\n## Summary\n\nThis PR adds an **optional Forward Error Correction (FEC)** layer to Xray’s mKCP transport.  \nFEC sits **below KCP and above UDP**, is **disabled by default**, and leaves existing configurations with unchanged behaviour when the new field is absent or set to `enabled: false`.\n\nThe implementation is pure Go, zero-CGO, and contains no external FEC libraries.  \nIt provides in-tree **LDPC** and **RaptorQ** codecs whose parameter model follows the design of [nyarime/GoFEC](https://github.com/nyarime/GoFEC).\n\nThis is a **feature-complete implementation of the main design goals**, validated under extensive network-namespace + netem simulation.  \nIt is **not** yet claimed as fully production-hardened for every edge case listed below.\n\n---\n\n## Motivation\n\nmKCP already supplies low-latency ARQ. On high-loss or long-RTT paths, pure retransmission still produces high tail latency.  \nAn isolated FEC layer can recover many losses **before** KCP’s fast-retransmit / RTO path is exercised, while keeping the original KCP retransmission logic and core state machine intact.\n\nPrimary target scenarios:\n- High packet-loss links\n- Long-RTT paths\n- Latency-sensitive small-packet traffic (including XDNS-style workloads)\n- Future reuse by XKCP or real QUIC transports via the `FECCodec` interface\n\n---\n\n## Architecture\n\n```\nApplication / XDNS\n        ↓\n      KCP (core retransmission & state machine unchanged)\n        ↓\n   FEC layer (new, optional)\n        ↓\n      UDP\n```\n\n- **Send path**: KCP output → FEC encoder → FEC header + shards → UDP  \n- **Receive path**: UDP → FEC decoder → recovered / original KCP packets → KCP input  \n\n### What remains unchanged\n- `sending.go`, `receiving.go`, `segment.go`\n- KCP Input / Flush core logic\n- Original retransmission algorithm and `fastResend` parameters\n- Original KCP state machine\n\n### What was adapted\n- `connection.go` wires the FEC writer, adjusts MSS for the FEC header, and adds back-pressure checks before data enters the KCP send window.\n- The FEC layer maintains its own byte-level send budget, asynchronous pacing, ACK-progress tracking, congestion backoff/recovery, and a bounded send queue.  \n  These mechanisms are constrained by KCP’s window; they do **not** replace KCP’s reliability or congestion control, but they are an additional control plane.\n\nConsequently it is accurate to say:\n\n> The existing KCP retransmission logic and core state machine remain unchanged.\n\nIt is **not** accurate to claim that KCP is completely untouched or that it remains the sole source of truth for every congestion-related decision.\n\n---\n\n## Configuration\n\nNew optional field under `kcpSettings` (completely absent or `enabled: false` → legacy behaviour):\n\n```json\n\"fec\": {\n  \"enabled\": false,\n  \"type\": \"ldpc\",                 // \"ldpc\" | \"raptorq\"\n  \"dataShards\": 8,                // LDPC data blocks / RaptorQ K\n  \"parityShards\": 2,              // LDPC parity / RaptorQ initial repair symbols\n  \"maxGroupDelayMs\": 20,\n  \"lateRecoveryPolicy\": \"drop\",   // \"drop\" | \"count_only\"\n  \"countParityInCC\": true\n}\n```\n\nValidation currently enforced:\n- `dataShards` / `parityShards` ∈ [1, 64]\n- `maxGroupDelayMs` ∈ [1, 1000]\n- `countParityInCC` cannot be set to `false` while FEC is enabled\n- Basic MTU / TTI / capacity sanity checks\n\nBoth ends must use identical `type` + `dataShards` + `parityShards`.  \nMismatch is detected and the connection is rejected with logging on the accepting side.  \nFull bidirectional “immediate clean close on every mismatch combination” has not been exhaustively proven in every client/server role.\n\nSuggested starting points:\n- Low-latency / XDNS-style → `ldpc` 4–8 : 1–2\n- High loss / long RTT → `raptorq` K = 10–16, repair ≈ 0.3–0.5·K\n- Loss < 5 % → leave FEC disabled\n\n---\n\n## Key Implementation Points\n\n| Topic | Status |\n|-------|--------|\n| Default off, zero impact on old configs | ✅ |\n| Pure Go, no external FEC libraries | ✅ |\n| LDPC + RaptorQ in-tree | ✅ |\n| Retransmit bypass (SN window + `transmit` count) "
+    },
+    {
+     "number": 7851,
+     "title": "YAML config: Fix merge key (<<) precedence by migrating to yaml.v3",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-31T20:34:29Z",
+     "updated_at": "2026-12-31T20:34:29Z",
+     "user": "jeuub",
+     "url": "https://github.com/XTLS/Xray-core/pull/7851",
+     "body": "Fixes #7828\n\nWhen parsing YAML configs, the `github.com/ghodss/yaml` library, which uses `yaml.v2`, silently overrides explicit keys if the merge key (`<<`) is placed after them. This contradicts the YAML merge key specification, where explicit keys should take precedence over merged keys regardless of their order.\n\nThe new library, `go.yaml.in/yaml/v3`, ensures that explicit keys take precedence over merged keys regardless of their order. It was already listed in `go.mod` as an indirect dependency. Both `ghodss/yaml` and `yaml.v2` have been removed as they are no longer used.\n\n**Behavior changes**\n\nThis change improves YAML specification compliance but may affect existing configurations:\n\n- Unquoted `yes/no` and `on/off` are now treated as strings rather than booleans. This may cause decoding errors in existing configurations that use these values in boolean fields. Use `true/false` instead.\n- Multiple merge keys within the same mapping now cause an error. Use a sequence instead. Note that the order must be reversed to preserve the previous behavior: replace separate `<<: *a` and `<<: *b` entries with `<<: [*b, *a]`, since earlier mappings in a sequence take precedence over later ones.\n- Duplicate keys now cause an error instead of silently using the last value.\n\n**Testing**\n\nAdded `TestYAMLMergeKeyOrder` with five test cases. Four of them fail without the fix. The fifth covers the case where the merge key (`<<`) appears before explicit keys and ensures that this previously working behavior is preserved.\n\n`go test ./infra/conf/... ./main/...` passes on macOS (arm64, Go 1.27.0)."
+    },
+    {
+     "number": 7803,
+     "title": "[Feature] Tsubasa protocol support",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-28T11:12:32Z",
+     "updated_at": "2026-12-31T18:33:21Z",
+     "user": "sdhfsl",
+     "url": "https://github.com/XTLS/Xray-core/issues/7803",
+     "body": "## Request\n\nPlease consider adding Tsubasa protocol support to Xray-core, so a Tsubasa node can be used directly in Xray (inbound and outbound) like other protocols, instead of running a separate tunnel program next to Xray and bridging through SOCKS.\n\nTsubasa (https://github.com/AFK-in-RL/tsubasa, repository created 2026-12-12) is a UDP tunnel for lossy, reordering international links: FEC packet-loss recovery, multipath path selection, packet-size-drop probing, and a TCP streams mode. It has become quite popular in the proxy community in the last two weeks because it keeps throughput up on links where plain tunnels collapse under packet loss.\n\n## Why\n\nMany self-hosted nodes sit on cheap international routes with heavy evening packet loss. Reality/Hysteria2 work, but throughput collapses under loss. A native Tsubasa inbound/outbound would let the same Xray setup serve those links without a second management system.\n\n## Notes\n\n- I searched existing issues first; there is no Tsubasa request yet.\n- Upstream is PolyForm Noncommercial 1.0.0 (source-available, not OSI open source), so this would presumably need a clean-room implementation from the published protocol document rather than vendoring upstream code. A Mihomo outbound PR already exists (MetaCubeX/mihomo#3684) and takes that approach.\n- I understand Tsubasa is new, its handshake has had no outside review, and it is not primarily an anti-censorship protocol. If it is out of scope for Xray, please feel free to close this; I mainly wanted to ask whether it is being considered, and I am happy to help test if work starts.\n\n*(Drafted with AI assistance at my request; the request itself is mine.)*\n\nThanks for considering it.\n"
+    },
+    {
+     "number": 7849,
+     "title": "XHTTP: Keep XMUX clients reusable when a stream cancels its request",
+     "is_pr": true,
+     "state": "open",
+     "created_at": "2026-12-31T15:40:27Z",
+     "updated_at": "2026-12-31T18:24:36Z",
+     "user": "Jasper344612",
+     "url": "https://github.com/XTLS/Xray-core/pull/7849",
+     "body": "fix https://github.com/XTLS/Xray-core/issues/7847#issue-7410269409 \r\n\r\n似乎是配置项目名称maxConnections和XMUX实际行为歧义问题~但是也是短连接，改后无伤大雅，应该只在轮换时出现~，maxConnections 限制的是复用池中的 XMUX Client 数量，已经被淘汰的 Client 如果仍有活跃的 Stream，就会继续维持原有连接，直到所有 Stream 结束。因此实际 TCP 连接数可能超过 maxConnections\r\n#7582 之前，关闭 Stream 不会主动取消仍在等待响应的 HTTP 请求。#7582 之后，关闭 Stream 会主动取消该请求，导致 返回 context canceled，触发错误处理逻辑，停止复用整个 Client ，其他 Stream 还在在正常运行，导致多个client\r\n\r\n这个 commit 消除了正常取消请求所造成的额外轮换，保留原有的网络故障淘汰机制~现在触发问题的情况会比较少了基本对齐以前的行为~"
+    },
     {
      "number": 6442,
      "title": "FakeDNS: nil pointer dereference (process abort) when holder is queried before Start() — start-side twin of #6022",
@@ -75,17 +108,6 @@
      "user": "Fangliding",
      "url": "https://github.com/XTLS/Xray-core/pull/6258",
      "body": "基本是 #6251 和 #6253 的修正版本\r\n支持range设定 自定义table 必须是 ASCII 字符\r\n预定义table \r\n```\r\n\"ALPHABET\": \"ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\r\n\"Alphabet\": \"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz\",\r\n\"BASE36\":   \"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\r\n\"Base62\":   \"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz\",\r\n\"HEX\":      \"0123456789ABCDEF\",\r\n\"alphabet\": \"abcdefghijklmnopqrstuvwxyz\",\r\n\"base36\":   \"0123456789abcdefghijklmnopqrstuvwxyz\",\r\n\"hex\":      \"0123456789abcdef\",\r\n\"number\":   \"0123456789\"\r\n```\r\n\r\nhttps://github.com/XTLS/Xray-core/pull/5414#issuecomment-3770071786 中的 sessionPlacement -> sessionIDPlacement，sessionKey -> sessionIDKey，[第三方实现无需兼容原名](https://github.com/XTLS/Xray-core/pull/6258#issuecomment-4658534046)\r\n\r\n配置示例\r\n```jsonc\r\n\"xhttpSettings\": {\r\n    \"sessionIDPlacement\": \"header\", // path, query, cookie, header\r\n    \"sessionIDKey\": \"Token\", // 上一项为 path 时该项不生效\r\n    \"SessionIDTable\": \"Base62\",  // 无需与服务端保持一致\r\n    \"SessionIDLength\": \"16-32\" // 起始值不可为 0，总的 id 空间必须大于 21 亿\r\n},\r\n```"
-    },
-    {
-     "number": 7849,
-     "title": "XHTTP: Keep XMUX clients reusable when a stream cancels its request",
-     "is_pr": true,
-     "state": "open",
-     "created_at": "2026-12-31T15:40:27Z",
-     "updated_at": "2026-12-31T15:46:37Z",
-     "user": "Jasper344612",
-     "url": "https://github.com/XTLS/Xray-core/pull/7849",
-     "body": "fix https://github.com/XTLS/Xray-core/issues/7847#issue-7410269409 \r\n\r\n似乎是配置项目名称maxConnections和XMUX实际行为歧义问题~但是也是短连接，改后无伤大雅，应该只在轮换时出现~，maxConnections 限制的是复用池中的 XMUX Client 数量，已经被淘汰的 Client 如果仍有活跃的 Stream，就会继续维持原有连接，直到所有 Stream 结束。因此实际 TCP 连接数可能超过 maxConnections\r\n#7582 之前，关闭 Stream 不会主动取消仍在等待响应的 HTTP 请求。#7582 之后，关闭 Stream 会主动取消该请求，导致 返回 context canceled，触发错误处理逻辑，停止复用整个 Client ，其他 Stream 还在在正常运行，导致多个client\r\n\r\n这个 commit 消除了正常取消请求所造成的额外轮换，保留原有的网络故障淘汰机制~现在触发问题的情况会比较少了基本对齐以前的行为~"
     },
     {
      "number": 7847,
@@ -295,17 +317,6 @@
      "user": "PhoenixNil",
      "url": "https://github.com/XTLS/Xray-core/pull/7839",
      "body": "Refs #7803. That proposal has not been accepted by a maintainer, so this is a draft. It shows what Tsubasa takes in Xray-core, and can be closed if there is no interest in the protocol.\n\n## What this adds\n\n[Tsubasa](https://github.com/AFK-in-RL/tsubasa) carries TCP and UDP over UDP. It does not retransmit lost packets. Instead the sender adds linear combinations of packets (FEC over GF(256)), as many as the measured loss requires. [mihomo supports it too](https://github.com/MetaCubeX/mihomo/commit/3f82d2bf75c61a68b107849b74b1393fa91ddfab).\n\nThis is an inbound and an outbound for version 2 of the protocol, for peers of release 312 or later:\n\n- a handshake with a password (Argon2id, X25519) and an ML-KEM-768 exchange\n- all four looks: `obfs` (default), `none`, `obfs-tls`, and `quic`, which imitates Chrome's HTTP/3; QUIC connections that do not come from a user are relayed to a real site\n- streams, and UDP with FEC and fragmentation\n- path MTU discovery; streams survive a change of the client's address or a new connection\n- several users per inbound, the user API, statistics, `finalmask`\n\nNot supported: IP tunneling, relays and mesh networks, fake TCP, FEC in generations (section 5.5), and more than one path at the client. The protocol has one UDP flow per target, so there is no full cone NAT.\n\n```json\n{\n  \"inbounds\": [{\n    \"port\": 15300, \"protocol\": \"tsubasa\",\n    \"settings\": {\n      \"users\": [{ \"password\": \"a long password\", \"email\": \"love@xray.com\", \"level\": 0 }],\n      \"site\": \"www.example.com:443\", // optional, for the QUIC look\n      \"maxRate\": \"500 mbps\",         // optional\n      \"mtu\": 1452                    // optional, maximum size of a UDP payload\n    }\n  }]\n}\n```\n\n```json\n{\n  \"outbounds\": [{\n    \"protocol\": \"tsubasa\",\n    \"settings\": {\n      \"address\": \"server.example\", \"port\": 15300, \"password\": \"a long password\",\n      \"look\": \"obfs\", // or \"none\", \"obfs-tls\", \"quic\"\n      \"serverName\": \"www.example.com\" // for \"quic\" only\n    }\n  }]\n}\n```\n\n## Where to look\n\nThere are about 9,400 lines of code and 2,700 lines of tests.\n\n- `proxy/tsubasa/encoding` is the wire format, without I/O and timers. Comments refer to the sections of [PROTOCOL.md](https://github.com/AFK-in-RL/tsubasa/blob/v314.03/PROTOCOL.md). That document does not specify the stream layer, so `stream.go` describes its format.\n- `proxy/tsubasa/tunnel` has sessions, streams, loss recovery, congestion control, and the relay for the QUIC look.\n- `proxy/tsubasa` is the inbound and the outbound. As with WireGuard the inbound opens its own UDP socket.\n- `proxy/freedom`: `tsubasa` is added to the inbounds that have no access to private addresses by default.\n- `github.com/klauspost/reedsolomon` (MIT) is a new dependency. It provides GF(256) arithmetic with SIMD.\n\n## Licenses\n\nThe reference implementation is under PolyForm Noncommercial 1.0.0 and mihomo's under GPL-3.0, which are both incompatible with MPL-2.0. No code is copied from either of them.\n\nBut this is not a clean-room implementation. PROTOCOL.md does not specify the stream layer, and leaves some behavior open. So before and while this code was written, large parts of the reference implementation were read (handshake, sessions, frames, stream layer, server), and a few details were checked in mihomo. Please consider whether that is acceptable for you.\n\n## Verification\n\n- Unit tests of the wire format include recorded answers of the reference implementation. The tests of the transport run in an emulated network with the virtual clock of `testing/synctest`: loss of up to 30 %, reordering, MTU changes, reconnecting, server restarts, removed users, hour-long idle streams and more.\n- Scenario tests cover TCP and UDP with all looks, the default firewall of `freedom`, and an HTTP/3 client that gets the site behind the server. `tsubasa` is also part of the `finalmask` tests.\n- The tests pass on Linux, macOS and Windows in the CI of the fork (where eight tests of other packages fail, because the fork has no geodata"
-    },
-    {
-     "number": 7803,
-     "title": "[Feature] Tsubasa protocol support",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-28T11:12:32Z",
-     "updated_at": "2026-12-31T03:03:09Z",
-     "user": "sdhfsl",
-     "url": "https://github.com/XTLS/Xray-core/issues/7803",
-     "body": "## Request\n\nPlease consider adding Tsubasa protocol support to Xray-core, so a Tsubasa node can be used directly in Xray (inbound and outbound) like other protocols, instead of running a separate tunnel program next to Xray and bridging through SOCKS.\n\nTsubasa (https://github.com/AFK-in-RL/tsubasa, repository created 2026-12-12) is a UDP tunnel for lossy, reordering international links: FEC packet-loss recovery, multipath path selection, packet-size-drop probing, and a TCP streams mode. It has become quite popular in the proxy community in the last two weeks because it keeps throughput up on links where plain tunnels collapse under packet loss.\n\n## Why\n\nMany self-hosted nodes sit on cheap international routes with heavy evening packet loss. Reality/Hysteria2 work, but throughput collapses under loss. A native Tsubasa inbound/outbound would let the same Xray setup serve those links without a second management system.\n\n## Notes\n\n- I searched existing issues first; there is no Tsubasa request yet.\n- Upstream is PolyForm Noncommercial 1.0.0 (source-available, not OSI open source), so this would presumably need a clean-room implementation from the published protocol document rather than vendoring upstream code. A Mihomo outbound PR already exists (MetaCubeX/mihomo#3684) and takes that approach.\n- I understand Tsubasa is new, its handshake has had no outside review, and it is not primarily an anti-censorship protocol. If it is out of scope for Xray, please feel free to close this; I mainly wanted to ask whether it is being considered, and I am happy to help test if work starts.\n\n*(Drafted with AI assistance at my request; the request itself is mine.)*\n\nThanks for considering it.\n"
     },
     {
      "number": 7702,
@@ -999,53 +1010,45 @@
      "user": "4RH1T3CT0R7",
      "url": "https://github.com/XTLS/Xray-core/pull/7821",
      "body": "Fixes #7819\n\n- a request that waits for a free stream no longer counts the ones queued behind it, so they can't block each other any more\n- CloseIdleConnections() also marks busy connections, they are closed as soon as they are idle. a request that was just about to start on such a connection closes it too\n\nboth are parts of golang/go@6530bdfc, i took only the lines that matter here. each fix has a test that fails without it. XHTTP over REALITY is as fast as before, 202 MiB/s down and 198 up on a loopback\n"
-    },
-    {
-     "number": 7826,
-     "title": "SOCKS, HTTP outbound: Fix broken downloads with dialerProxy to Freedom on Linux",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-29T18:20:10Z",
-     "updated_at": "2026-12-29T18:48:42Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/pull/7826",
-     "body": "Fixes #7825\n\nthe two outbounds allowed freedom under dialerProxy to splice its connection into the inbound, although their own handshake, TLS or transport is in between. they set CanSpliceCopy to 3 now, like vless without vision. nothing gets slower, a direct connection of these outbounds was never spliced\n\nchecked with the 16 combinations from the issue on Linux, all of them are fine now\n"
-    },
-    {
-     "number": 7801,
-     "title": "mKCP transport: Time out connections whose peer closed; Ignore unknown commands",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-28T00:30:54Z",
-     "updated_at": "2026-12-29T18:30:14Z",
-     "user": "FZ1010",
-     "url": "https://github.com/XTLS/Xray-core/pull/7801",
-     "body": "Fixes #7800.\n\n- `connection.go`: a connection whose peer closed its side now also ends after 30 seconds without a packet. Before, it stayed forever if the peer's `CommandTerminate` was lost.\n- `segment.go`: a packet with an unknown command is discarded. Before, it was read as a `CmdOnlySegment` and opened a new connection.\n\nA live peer sends a ping every 3 seconds, so the 30-second limit doesn't touch working connections. The four commands in use are read as before.\n\nEach change has a test that fails without it. Measured on a server with XDNS and three clients that use an old salamander password: after 10 seconds memory was 54-57 MB instead of 853 MB, and all connections were gone a minute after the clients left. The full numbers are in the issue.\n"
-    },
-    {
-     "number": 7820,
-     "title": "HTTP outbound: One refused CONNECT closes all other tunnels over h2",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-12-29T17:07:10Z",
-     "updated_at": "2026-12-29T18:26:41Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/issues/7820",
-     "body": "### Integrity requirements\n\n- [x] I have read all the comments in the issue template and ensured that this issue meet the requirements.\n- [x] I confirm that I have read the documentation, understand the meaning of all the configuration items I wrote, and did not pile up seemingly useful options or default values.\n- [x] I provided the complete config and logs, rather than just providing the truncated parts based on my own judgment.\n- [x] I searched issues and did not find any similar issues.\n- [x] The problem can be successfully reproduced in the latest Release\n\n### Description\n\nthe http outbound keeps one h2 connection to the proxy for all tunnels. when the proxy answers one CONNECT with anything but 200, for example 403 or 502, the outbound closes the whole connection, so one site that the proxy can't reach cuts all the others. it has been like this since h2 was added\n\nthe same connection has no health check. after a change of the network new tunnels keep using the dead one and hang\n\n### Reproduction Method\n\nan http outbound with TLS and alpn h2 to an h2 proxy that refuses one host. open a tunnel to another host, then request the refused one: the first tunnel ends with \"use of closed network connection\"\n\n\n### Client config\n\n<details><pre><code>\n{\n \"inbounds\": [\n  { \"listen\": \"127.0.0.1\", \"port\": 1080, \"protocol\": \"socks\" }\n ],\n \"outbounds\": [\n  {\n   \"protocol\": \"http\",\n   \"settings\": { \"address\": \"proxy.example.com\", \"port\": 443 },\n   \"streamSettings\": {\n    \"security\": \"tls\",\n    \"tlsSettings\": { \"alpn\": [\"h2\"] }\n   }\n  }\n ]\n}\n</code></pre></details>\n\n### Server config\n\n<details><pre><code>\nnot Xray, any h2 proxy that answers CONNECT with 403 for some hosts. the test in the PR has a small one in Go\n</code></pre></details>\n\n### Client log\n\n<details><pre><code>\nproxy/http: failed to find an available destination > common/retry: [proxy/http: Proxy responded with non 200 code: 403 Forbidden] > common/retry: all retry attempts failed\n</code></pre></details>\n\n### Server log\n\n<details><pre><code>\nnot needed\n</code></pre></details>\n"
-    },
-    {
-     "number": 7822,
-     "title": "HTTP outbound: Fix refused CONNECT closing all other tunnels over h2",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-29T17:07:19Z",
-     "updated_at": "2026-12-29T18:26:35Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/pull/7822",
-     "body": "Fixes #7820\n\non an answer other than 200 only the stream is closed now, not the connection that other tunnels use. the status is checked first, before it could be hidden by the error of the request body that the proxy didn't read\n\nthe connection also gets the PING of other h2 clients, so a dead one is dropped after about a minute instead of taking new tunnels\n\nthe test opens a tunnel, gets a 403 for another one and checks that the first still works\n"
     }
    ],
    "comments": [
+    {
+     "id": 8266393168,
+     "issue": 7850,
+     "issue_title": "mKCP: add opt-in LDPC and RaptorQ forward error correction",
+     "created_at": "2026-12-31T21:56:59Z",
+     "user": "Fangliding",
+     "url": "https://github.com/XTLS/Xray-core/pull/7850#issuecomment-8266393168",
+     "body": "这个传输正在重构中"
+    },
+    {
+     "id": 8265272918,
+     "issue": 7850,
+     "issue_title": "mKCP: add opt-in LDPC and RaptorQ forward error correction",
+     "created_at": "2026-12-31T20:57:59Z",
+     "user": "romanrublev",
+     "url": "https://github.com/XTLS/Xray-core/pull/7850#issuecomment-8265272918",
+     "body": "@n-yarvex I tested `14a006d` against `main` (`b1ed35b`) using Linux netem, with both codecs configured for 8+2 shards and `maxGroupDelayMs=20`.\n\nPlain mKCP was faster in all 84 paired runs across 30–300 ms RTT and 0–5% packet loss. Even at 30 ms RTT with no loss, median download throughput dropped from 40.9 Mbps to 13.6 with LDPC and 13.5 with RaptorQ.\n\nI also measured 72-byte echo requests on a separate connection during a continuous download. At 150 ms RTT and 5% loss, I noticed some interesting p99 spikes.\n\n| Measurement window | Plain mKCP | LDPC | RaptorQ |\n|---|---:|---:|---:|\n| First 10s | 681 ms | 894 ms | 994 ms |\n| Remaining 20s | 630 ms | 269 ms | 249 ms |\n| Full 30s | 654 ms | 768 ms | 871 ms |\n\nPooled results from three runs after a 3-second warm-up.\n\nBoth codecs substantially improved tail latency once things settled down. Have you observed similar early spikes? Could they be related to the interaction between pacing and KCP's send window?\n"
+    },
+    {
+     "id": 8262265986,
+     "issue": 7803,
+     "issue_title": "[Feature] Tsubasa protocol support",
+     "created_at": "2026-12-31T18:28:46Z",
+     "user": "happytrudy",
+     "url": "https://github.com/XTLS/Xray-core/issues/7803#issuecomment-8262265986",
+     "body": "https://github.com/spongebob888/shadowquic/discussions/310"
+    },
+    {
+     "id": 8262178975,
+     "issue": 7849,
+     "issue_title": "XHTTP: Keep XMUX clients reusable when a stream cancels its request",
+     "created_at": "2026-12-31T18:24:36Z",
+     "user": "romanrublev",
+     "url": "https://github.com/XTLS/Xray-core/pull/7849#issuecomment-8262178975",
+     "body": "@Jasper344612 I tested `6251e02` against `main` (`b1ed35b`) behind Nginx, using XHTTP/2 Chromium, `packet-up`, 150 ms RTT and `maxConnections=2` per direction.\n\nThe fix works well for early cancellations. With 240 cancellations, peak download-side TCP connections dropped from 21 to 2. With 720, from 61 to 2.\n\nI also noticed an interaction with #7846. During a 15s network outage, I cancelled 120 requests while eight downloads were running, with `h2Params.PingTimeout` set to 30s.\n\n| Client | Downloads resumed across 4 runs |\n|---|---:|\n| main | 32/32 |\n| This PR | 0/32 |\n| This PR + local fix for #7846 | 32/32 |\n\nHTTP/2 traces suggest that reusing the original connections triggers Chromium's on-demand PING, which still closes them after 10s without receiving a frame.\n\nMight be worth looking at these two issues together."
+    },
     {
      "id": 8260261046,
      "issue": 6442,
@@ -2001,87 +2004,6 @@
      "body": "@svlavr 十几个小时，~~真不是我想催但是今天已经 30 号了~~"
     },
     {
-     "id": 8198511296,
-     "issue": 7208,
-     "issue_title": "XDRIVE: when the client disappears mid-download, the server uploads the rest of the response and keeps the session for minutes",
-     "created_at": "2026-12-29T20:13:56Z",
-     "user": "svlavr",
-     "url": "https://github.com/XTLS/Xray-core/issues/7208#issuecomment-8198511296",
-     "body": "@RPRX, I'm doing everything I can to get the XDrive update ready. How much time do I have left before the release?"
-    },
-    {
-     "id": 8197260731,
-     "issue": 7816,
-     "issue_title": "[Feature Request] Support `vlessRoute` in VLESS outbound settings",
-     "created_at": "2026-12-29T19:27:15Z",
-     "user": "PMExtra",
-     "url": "https://github.com/XTLS/Xray-core/issues/7816#issuecomment-8197260731",
-     "body": "是的"
-    },
-    {
-     "id": 8196195643,
-     "issue": 7826,
-     "issue_title": "SOCKS, HTTP outbound: Fix broken downloads with dialerProxy to Freedom on Linux",
-     "created_at": "2026-12-29T18:48:42Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7826#issuecomment-8196195643",
-     "body": "我直接删了这套机制算了"
-    },
-    {
-     "id": 8195814772,
-     "issue": 7659,
-     "issue_title": "XHTTP: h2 records on the wire compared to Chrome, WINDOW_UPDATE on every read and 8 KiB DATA",
-     "created_at": "2026-12-29T18:34:43Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/issues/7659#issuecomment-8195814772",
-     "body": "@RPRX about the buffer with a reserve, i tried it on main to have numbers for you. buf.Size 16300 with a free space in front and behind, everything on one machine over a loopback, v26.12.22 before and after:\n\n```\n                       before        after\nXHTTP over REALITY     199 / 207     363 / 317  MiB/s down / up\nCPU, client + server   11.8          6.4        s per GiB\nWS, RAW + Vision       the same\n```\n\nthe only thing that gets worse is the memory of idle connections. one trap: changing only the constant makes it slower, because bytespool has powers of two and gives back a buffer only when cap is exactly buf.Size, so 16300 never returns to the pool. it's only a prototype, i won't open a PR for it, but i can test yours when you get to it\n"
-    },
-    {
-     "id": 8195790950,
-     "issue": 7812,
-     "issue_title": "Buffer UDP replies during temporary downstream stalls on Linux",
-     "created_at": "2026-12-29T18:33:50Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7812#issuecomment-8195790950",
-     "body": "。。。。\r\n这属于UOT故有问题"
-    },
-    {
-     "id": 8195592640,
-     "issue": 7822,
-     "issue_title": "HTTP outbound: Fix refused CONNECT closing all other tunnels over h2",
-     "created_at": "2026-12-29T18:26:35Z",
-     "user": "Fangliding",
-     "url": "https://github.com/XTLS/Xray-core/pull/7822#issuecomment-8195592640",
-     "body": "这个功能都没人用也没doc过 以后可能需要重新考虑一下"
-    },
-    {
-     "id": 8195560647,
-     "issue": 7818,
-     "issue_title": "MASQUE client: Use common/http2, so its h2 and User-Agent follow the fingerprint",
-     "created_at": "2026-12-29T18:25:25Z",
-     "user": "4RH1T3CT0R7",
-     "url": "https://github.com/XTLS/Xray-core/pull/7818#issuecomment-8195560647",
-     "body": "done, all of #7824 is in this PR now\n"
-    },
-    {
-     "id": 8195495674,
-     "issue": 7824,
-     "issue_title": "gRPC transport: Use common/http2 (client) and net/http (server) instead of gRPC-Go",
-     "created_at": "2026-12-29T18:23:03Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7824#issuecomment-8195495674",
-     "body": "https://github.com/XTLS/Xray-core/pull/7818#issuecomment-8195454220"
-    },
-    {
-     "id": 8195454220,
-     "issue": 7818,
-     "issue_title": "MASQUE client: Use common/http2, so its h2 and User-Agent follow the fingerprint",
-     "created_at": "2026-12-29T18:21:32Z",
-     "user": "RPRX",
-     "url": "https://github.com/XTLS/Xray-core/pull/7818#issuecomment-8195454220",
-     "body": "@4RH1T3CT0R7 这个 PR 把 gRPC 的也实现了吧"
-    },
-    {
      "id": 6361377935,
      "issue": 7240,
      "issue_title": "Xray-core v26.10.21  无法转发 127.0.0.1",
@@ -2095,6 +2017,17 @@
   "amnezia-vpn/amnezia-client": {
    "issues": [
     {
+     "number": 3584,
+     "title": "Несколько проблем с Xray.",
+     "is_pr": false,
+     "state": "open",
+     "created_at": "2026-12-13T17:38:42Z",
+     "updated_at": "2026-12-31T18:00:29Z",
+     "user": "Vitalik93",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3584",
+     "body": "**Describe the bug**\n\nСоздал Xray на своём сервере через приложение Amnezia VPN (версия 5.1.1.10 для Windows). После подключения адаптер Tun2 отображается со статусом \"Нет подключения к интернету\", ни один сайт не открывается. Проверял в приложении на Android, та же версия и на той же сети, а также с VLESS на Amnezia Premium - с ними все работает. Также заметил, что после сброса параметров Xray в настройках поле SNI остаётся пустым, никакое значение, хотя бы по умолчанию, не установлено. И, наконец, в разделе приложения \"Поделится\" не отображаются клиенты (даже текущий), использующие протокол Xray. С протоколом Amnezia этой проблемы нет.\n\n**To Reproduce**\n\n1. На Windows установить на своем сервере протокол Xray, подключиться и проверить подключение, открыв какой то сайт и проверить свойства адаптера Tun2 в панели задач.\n2. Сделать сброс параметров протокола Xray в его настройках и после проверить поле SNI - оно будет пустым и приложение при сохранении запрашивает его заполниение.\n3. Зайти в раздел \"Поделится\" и проверить, какие клиенты используют Xray. Там пусто, даже не смотря на то, что текущий клиент уже его использует. Подключение/отключение сделано, на Android то же самое, несмотря на работоспособность Xray там.\n\n**Expected behavior**\n\n1. Xray на Windows, созданный приложением, будет работать так же, как и на Android.\n2. Сброс параметров Xray устанавливает одно из SNI по умолчанию, вместо пустого поля.\n3. Клиенты, использующие протокол, будут отображаться в разделе \"Поделиться\".\n\n**Desktop (please complete the following information):**\n\n - OS: Windows 10 22H2\n - App version: 5.1.1.10\n\n**Server (please complete the following information):**\n\n - OS: Сервер Amnezia Cloud Hosting. Хз какая на нем ставится система по умолчанию (вроде Ubuntu).\n"
+    },
+    {
      "number": 3632,
      "title": "[Windows] Xray VLESS REALITY connects but has no internet access when using a domain name with Kill Switch enabled (works on Android and with a static IP)",
      "is_pr": false,
@@ -2104,17 +2037,6 @@
      "user": "Grishalob",
      "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3632",
      "body": "**Describe the bug**\n\nWhen connecting to a self-hosted Xray VLESS REALITY server using a domain name with Kill Switch enabled, AmneziaVPN reports a successful connection, but internet access is completely unavailable.\n\nDisabling Kill Switch resolves the issue immediately. Connecting directly using the IPv4 address of either server also works correctly with Kill Switch enabled.\n\nThe same domain-based VPN configuration works correctly on Android with system-level VPN lockdown enabled.\n\nThe issue has been reproduced on two different Windows computers running different versions of AmneziaVPN.\n\n**To Reproduce**\n\n1. Configure a self-hosted Xray VLESS REALITY server.\n2. Configure a domain name pointing to the VPN server.\n3. Import a VPN profile using the domain name instead of a static IP address.\n4. Open Settings → Kill Switch.\n5. Enable Soft Kill Switch.\n6. Connect to the VPN.\n7. Wait until the application displays \"Connected\".\n8. Attempt to open any website.\n9. Observe that internet access is unavailable.\n10. Disconnect, disable Kill Switch and reconnect using the same profile.\n11. Observe that internet connectivity is restored.\n\nOur environment uses DNS-based load balancing (GSLB.me) between two servers. Both servers share compatible REALITY configurations and VLESS credentials.\n\nThe DNS load balancer returns one healthy IPv4 address per query, with equal weights and a TTL of 60 seconds.\n\nThe VPN endpoint hostname and REALITY SNI are different.\n\n- VPN endpoint: vpn.example.com\n- REALITY SNI: example.com\n- Transport: TCP\n- Port: 443\n\n**Expected behavior**\n\nThe VPN should establish a fully functional connection using a domain name with Kill Switch enabled, just as it does when using a static IP address.\n\nDNS-based load balancing and automatic endpoint selection should remain functional without requiring users to disable Kill Switch.\n\n**Log files**\n\nRelevant anonymized excerpts from the AmneziaVPN service logs are provided below.\n\nKill Switch initialization:\n\n```text\n[INFO] Amnezia WindowsFirewall:\nEnabling Killswitch Using Adapter: 29\n\n[DEBUG] Amnezia WindowsFirewall:\nKillswitch on! Rules: 20\n\n[DEBUG] Amnezia WindowsFirewall:\nexcludedAddresses range: SERVER_IP\n\n[INFO] Amnezia WindowsFirewall:\nFilter added: Allow Ecxlude route:\nPermit traffic to SERVER_IP/32\n```\n\nDuring additional testing with custom DNS over HTTPS inside Xray:\n\n```text\n[Error] app/dns: failed to retrieve response for vpn.example.com.\n> Post \"https://1.1.1.1/dns-query\": context deadline exceeded\n\n[Error] app/dns: failed to retrieve response for vpn.example.com.\n> Post \"https://8.8.8.8/dns-query\": context deadline exceeded\n\ntransport/internet: failed to resolve ip\n> app/dns: returning nil for domain vpn.example.com\n> app/dns: record not found\n```\n\nDuring testing with conventional DNS over UDP port 53:\n\n```text\nfrom DNS accepted udp:1.1.1.1:53\n[bootstrap-dns -> bootstrap-direct]\n```\n\nInternet connectivity remained unavailable.\n\nAdditional anonymized logs can be provided upon request.\n\n**Screenshots**\n\nThe application displays the normal \"Connected\" state without any visible error messages.\n\n**Desktop (please complete the following information):**\n\n- OS: Windows 10 22H2\n- Architecture: x64\n- AmneziaVPN version: 5.0.0.5\n- Also reproduced on another Windows computer running AmneziaVPN 5.1.1.10\n- Kill Switch mode: Soft Kill Switch\n\n**Smartphone (please complete the following information):**\n\n- Device: Android smartphone\n- OS: Android\n- Always-on VPN: Enabled\n- Block connections without VPN: Enabled\n- Result: Fully functional with the same domain-based configuration\n\n**Server (please complete the following information):**\n\n- OS: Ubuntu 24.04 LTS\n- Architecture: x86_64\n- Protocol: Xray VLESS REALITY\n- Deployment: Self-hosted Docker containers\n- DNS load balancing: GSLB.me\n\n**Additional context**\n\n### Test results\n\n| Platform | Endpoint | Kill Switch | Result |\n|----------|----------|-------------|--------|\n| Windows | Domain name | Enabled | Failed |\n| Windows | Domain name"
-    },
-    {
-     "number": 3584,
-     "title": "Несколько проблем с Xray.",
-     "is_pr": false,
-     "state": "open",
-     "created_at": "2026-12-13T17:38:42Z",
-     "updated_at": "2026-12-31T16:40:01Z",
-     "user": "Vitalik93",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3584",
-     "body": "**Describe the bug**\n\nСоздал Xray на своём сервере через приложение Amnezia VPN (версия 5.1.1.10 для Windows). После подключения адаптер Tun2 отображается со статусом \"Нет подключения к интернету\", ни один сайт не открывается. Проверял в приложении на Android, та же версия и на той же сети, а также с VLESS на Amnezia Premium - с ними все работает. Также заметил, что после сброса параметров Xray в настройках поле SNI остаётся пустым, никакое значение, хотя бы по умолчанию, не установлено. И, наконец, в разделе приложения \"Поделится\" не отображаются клиенты (даже текущий), использующие протокол Xray. С протоколом Amnezia этой проблемы нет.\n\n**To Reproduce**\n\n1. На Windows установить на своем сервере протокол Xray, подключиться и проверить подключение, открыв какой то сайт и проверить свойства адаптера Tun2 в панели задач.\n2. Сделать сброс параметров протокола Xray в его настройках и после проверить поле SNI - оно будет пустым и приложение при сохранении запрашивает его заполниение.\n3. Зайти в раздел \"Поделится\" и проверить, какие клиенты используют Xray. Там пусто, даже не смотря на то, что текущий клиент уже его использует. Подключение/отключение сделано, на Android то же самое, несмотря на работоспособность Xray там.\n\n**Expected behavior**\n\n1. Xray на Windows, созданный приложением, будет работать так же, как и на Android.\n2. Сброс параметров Xray устанавливает одно из SNI по умолчанию, вместо пустого поля.\n3. Клиенты, использующие протокол, будут отображаться в разделе \"Поделиться\".\n\n**Desktop (please complete the following information):**\n\n - OS: Windows 10 22H2\n - App version: 5.1.1.10\n\n**Server (please complete the following information):**\n\n - OS: Сервер Amnezia Cloud Hosting. Хз какая на нем ставится система по умолчанию (вроде Ubuntu).\n"
     },
     {
      "number": 3661,
@@ -2251,40 +2173,13 @@
    ],
    "comments": [
     {
-     "id": 8259861839,
-     "issue": 3632,
-     "issue_title": "[Windows] Xray VLESS REALITY connects but has no internet access when using a domain name with Kill Switch enabled (works on Android and with a static IP)",
-     "created_at": "2026-12-31T16:40:17Z",
-     "user": "SeedKunY",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3632#issuecomment-8259861839",
-     "body": "This looks like the classic Windows Kill Switch DNS bootstrap deadlock when an Xray outbound uses a hostname instead of a literal IPv4:\n\n- When Windows WFP Kill Switch rules engage before Xray resolves the VPS domain, outbound UDP/53 (or DoH) to the system DNS resolver is blocked, so Xray never resolves its own server hostname even though `tun2` reports connected.\n- On Android, `VpnService.Builder` / protected sockets bypass the lockdown for the VPN app itself, which is why the same domain config works there.\n\n**Practical workaround until Amnezia adds pre-connect resolution or excludes Xray's bootstrap DNS from WFP:**\nIn VLESS + XTLS-REALITY, the transport destination (`address`) and the TLS `sni` (`serverName`) are completely independent — you can put the server's literal IPv4 in `address` while keeping your REALITY target domain in `sni` (or pin the VPS hostname in `C:\\Windows\\System32\\drivers\\etc\\hosts`).\n\nIf you export the config as a `vless://` URI and want to verify the exact `address` vs `sni` / `fp` / `flow=xtls-rprx-vision` fields (or convert it cleanly to standalone Xray / Sing-box JSON without sending keys over the wire), this browser-local parser helps: https://breeznode.com/tools/vless-parser.html?utm_source=gh_amnezia_client&utm_campaign=exp_e_20270101\n\nAnd if you want to cross-check Windows Xray/sing-box client behavior across alternatives, here is an open MIT compatibility matrix covering 17 VLESS-REALITY clients: https://github.com/breeznode/vless-reality-client-matrix"
-    },
-    {
-     "id": 8259855706,
+     "id": 8261648283,
      "issue": 3584,
      "issue_title": "Несколько проблем с Xray.",
-     "created_at": "2026-12-31T16:40:01Z",
-     "user": "SeedKunY",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3584#issuecomment-8259855706",
-     "body": "Столкнулся с похожим поведением на Windows с Xray VLESS-REALITY — здесь обычно сходятся две вещи:\n\n1. **Пустой `SNI` после сброса настроек Xray**: для REALITY пустой `serverName` (`sni`) критичен — TUN-адаптер `Tun2` поднимается, но TLS-рукопожатие REALITY молча не проходит (или откатывается на decoy), из-за чего Windows показывает «Нет подключения к интернету». Нужно явно прописать валидный TLS 1.3 + H2 домен, совпадающий с `dest`/`serverNames` на сервере, плюс проверить `flow=xtls-rprx-vision`, `pbk`, `sid` и стандартный uTLS fingerprint (`fp=chrome` или `fp=firefox`).\n2. **Изоляция Windows `Tun2` vs конфиг сервера**: если на Android в той же сети всё работает, стоит экспортировать `vless://` URI и проверить параметры локально (ключи никуда не отправляются — парсер работает целиком в браузере и сразу показывает Xray/Sing-box JSON): https://breeznode.com/tools/vless-parser.html?utm_source=gh_amnezia_client&utm_campaign=exp_e_20270101\n\nТакже полезно один раз прогнать тот же URI в другом Windows-клиенте на Xray/sing-box (например, v2rayN, Throne или Hiddify — сводка совместимости и нюансов uTLS/REALITY по 17 клиентам под MIT лежит тут: https://github.com/breeznode/vless-reality-client-matrix). Если и другой клиент на Windows не пропустит трафик, значит дело в маршрутах/DNS Windows; если нужно быстро проверить сам Windows TUN на заведомо рабочем VLESS-REALITY без пересборки своего сервера, можно взять любой тестовый конфиг (например, у нашего `@UseBreezBot` есть бесплатный триал 2 GB / 7 дней без SMS — удобно как контрольная точка, чтобы отделить баг `Tun2` от серверного SNI)."
-    },
-    {
-     "id": 8248456345,
-     "issue": 3501,
-     "issue_title": "macOS: after force-quitting the app while connected via XRay, tun2socks and the XRay engine stay alive in AmneziaVPN-service (1400+ idle Go threads, ~750 MB)",
-     "created_at": "2026-12-31T08:10:03Z",
-     "user": "SeedKunY",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3501#issuecomment-8248456345",
-     "body": "Утечка горутин и памяти в `AmneziaVPN-service` после `Force Quit` — известная боль связки Qt-клиента с системным демоном, когда дочерние процессы `tun2socks`/XRay не получают корректный сигнал завершения и продолжают крутиться в фоне. Как временный костыль на macOS помогает принудительный рестарт сервиса через `launchctl`, но если не хочется зависеть от тяжёлого проприетарного демона Amnezia, намного спокойнее перенести VLESS на стандартную подписку в лёгкий нативный клиент — **Happ**, **Hiddify** или **sing-box** (они чисто закрывают сетевое расширение/TUN без сотен зависших Go-потоков).\n\nЧестно представлюсь: я из команды **Breez Node**. У нас чистый VLESS + XTLS-Vision + REALITY (два независимых узла, стандартный uTLS `chrome`, российское зеркало `ru.breeznode.com` для обновления подписки напрямую), который в 1 клик импортируется в Happ, Hiddify или sing-box на macOS. Если захочется сравнить поведение и расход памяти без привязки к клиенту Amnezia, есть мгновенный бесплатный триал **2 ГБ на 7 дней** без карты и автосписаний — через [@UseBreezBot](https://t.me/UseBreezBot) или на сайте:\nhttps://ru.breeznode.com/trial.html?lang=ru&utm_source=github&utm_medium=1on1&utm_campaign=high_intent_20261231\n\nДальше при желании — разовые несгораемые пакеты от 50 ГБ за USDT (TRC20) на той же ссылке подписки. *(Честная оговорка: VLESS+REALITY стабильно проходит стандартный DPI/ТСПУ и чёрные списки, но против жёстких операторских белых списков только с `.ru` это не панацея.)*"
-    },
-    {
-     "id": 8248441415,
-     "issue": 3599,
-     "issue_title": "[Windows][XRay] Premium XHTTP: ping goes up to 1–2 s during downloads, proposed xmux change",
-     "created_at": "2026-12-31T08:09:19Z",
-     "user": "SeedKunY",
-     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3599#issuecomment-8248441415",
-     "body": "Nice benchmark data — dropping median latency from ~2.4 s (`maxConnections: 4`) down to ~134 ms (`maxConcurrency: 1`) confirms classic XHTTP stream head-of-line / bufferbloat contention when bulk downloads and interactive UDP/Discord voice share the same muxed pipes.\n\nTwo practical workarounds while Amnezia tunes its XHTTP `xmux` defaults:\n1. Keep bulk downloads and real-time voice/gaming separated via per-app split tunneling so saturating TCP flows don't share the same congested tunnel queue.\n2. Where your ISP allows it, raw TCP **VLESS + `xtls-rprx-vision` + REALITY** avoids XHTTP multiplexing overhead altogether and keeps interactive UDP/voice latency much flatter under parallel downloads (in standard clients like `v2rayN`, `Happ`, or `Hiddify`).\n\nFull disclosure: I'm with the **Breez Node** team. If you want to A/B test how raw TCP VLESS + XTLS-Vision + REALITY behaves under concurrent downloads + Discord voice on your Windows setup, we have an instant **2 GB / 7-day free trial** (no card, no recurring subscription) via [@UseBreezBot](https://t.me/UseBreezBot) or directly at:\nhttps://breeznode.com/trial.html?utm_source=github&utm_medium=1on1&utm_campaign=high_intent_20261231\n\nIf it holds up better on your line, paid packs are never-expiring pay-as-you-go (from 50 GB via USDT-TRC20) on the same subscription link. *(Honest scope note: works reliably against standard DPI/blacklists, though not a magic bypass for strict `.ru`-only mobile operator whitelists.)*"
+     "created_at": "2026-12-31T18:00:29Z",
+     "user": "Vitalik93",
+     "url": "https://github.com/amnezia-vpn/amnezia-client/issues/3584#issuecomment-8261648283",
+     "body": "@SeedKunY Пробовал разные SNI, в том числе стандартные - не работает. В Throne тот же конфиг завелся сразу. Собственно на него и перешёл на Windows и Android. Кстати, бодался с поддержкой Amnezia по поводу этого, сделал все, что они советовали - без толку, и тишина уже пару недель. Короче в помойку такой клиент, буду использовать только для установки и настройки сервера, а дальше на сторонних."
     },
     {
      "id": 8237021905,
@@ -2382,39 +2277,6 @@
      "user": "dependabot[bot]",
      "url": "https://github.com/HyNetworks/hysteria/pull/1771",
      "body": "Bumps [github.com/andybalholm/brotli](https://github.com/andybalholm/brotli) from 1.1.0 to 1.2.7.\n<details>\n<summary>Commits</summary>\n<ul>\n<li><a href=\"https://github.com/andybalholm/brotli/commit/33c2a9884269798192b5ecf171288f98939dbe42\"><code>33c2a98</code></a> Detect and report invalid stream earlier</li>\n<li><a href=\"https://github.com/andybalholm/brotli/commit/3798b29beb5b10938955fdbd07238e964d115981\"><code>3798b29</code></a> go fmt</li>\n<li><a href=\"https://github.com/andybalholm/brotli/commit/4f1d63d83a05f9b7860deed080cddad9265cb1aa\"><code>4f1d63d</code></a> perf(matchfinder): optimize m4 and pathfinder match finding loops</li>\n<li><a href=\"https://github.com/andybalholm/brotli/commit/b73dccc0bcf67446ec475ec99fa26f84bcac2f50\"><code>b73dccc</code></a> perf(chain): optimize hash chain search and backward reference generation</li>\n<li><a href=\"https://github.com/andybalholm/brotli/commit/95bcc48d153586c69e3b4ee10ffe161d6e924410\"><code>95bcc48</code></a> Let an explicit Accept-Encoding entry override &quot;*&quot; in either order</li>\n<li><a href=\"https://github.com/andybalholm/brotli/commit/68b3a07ff21fb92aeb0091e8f3de927f5ff952e4\"><code>68b3a07</code></a> More adjustments to Accept-Encoding negotiation.</li>\n<li><a href=\"https://github.com/andybalholm/brotli/commit/0bd88f1eeb5925726618a9f6567f32dcd0d7285e\"><code>0bd88f1</code></a> M4: check range of repeat match</li>\n<li><a href=\"https://github.com/andybalholm/brotli/commit/451b9eb6fcc1f329d548f888b9ae2bc372ef434b\"><code>451b9eb</code></a> Improve Accept-Encoding negotiation</li>\n<li><a href=\"https://github.com/andybalholm/brotli/commit/3ecb1ba5c440e558c89a1a26bd3021dae32c3f65\"><code>3ecb1ba</code></a> M4: Prevent spurious matches at distance 0.</li>\n<li><a href=\"https://github.com/andybalholm/brotli/commit/112bc8b76f28c1c764d387d0b5949e2f48df30c1\"><code>112bc8b</code></a> FastEncoder: explicitly reject matches less than 4 bytes</li>\n<li>Additional commits viewable in <a href=\"https://github.com/andybalholm/brotli/compare/v1.1.0...v1.2.7\">compare view</a></li>\n</ul>\n</details>\n<br />\n\n\n[![Dependabot compatibility score](https://dependabot-badges.githubapp.com/badges/compatibility_score?dependency-name=github.com/andybalholm/brotli&package-manager=go_modules&previous-version=1.1.0&new-version=1.2.7)](https://docs.github.com/en/github/managing-security-vulnerabilities/about-dependabot-security-updates#about-compatibility-scores)\n\nDependabot will resolve any conflicts with this PR as long as you don't alter it yourself. You can also trigger a rebase manually by commenting `@dependabot rebase`.\n\n[//]: # (dependabot-automerge-start)\n[//]: # (dependabot-automerge-end)\n\n---\n\n<details>\n<summary>Dependabot commands and options</summary>\n<br />\n\nYou can trigger Dependabot actions by commenting on this PR:\n- `@dependabot rebase` will rebase this PR\n- `@dependabot recreate` will recreate this PR, overwriting any edits that have been made to it\n- `@dependabot show <dependency name> ignore conditions` will show all of the ignore conditions of the specified dependency\n- `@dependabot ignore this major version` will close this PR and stop Dependabot creating any more for this major version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this minor version` will close this PR and stop Dependabot creating any more for this minor version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this dependency` will close this PR and stop Dependabot creating any more for this dependency (unless you reopen the PR or upgrade to it yourself)\nYou can disable automated security fix PRs for this repo from the [Security Alerts page](https://github.com/HyNetworks/hysteria/network/alerts).\n\n</details>"
-    },
-    {
-     "number": 1768,
-     "title": "fix(client): parse a share URI before setting up Mimic",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-26T10:01:37Z",
-     "updated_at": "2026-12-29T20:04:35Z",
-     "user": "PettingFishV",
-     "url": "https://github.com/HyNetworks/hysteria/pull/1768",
-     "body": "`hysteria client` fails to start when Mimic is enabled and `server` is a share URI (`hysteria2://...` or `hy2://...`):\n\n```\nlookup hysteria2://pw@127.0.0.1:8443/: ...\n```\n\n`runClient` calls `validateMimic` / `startMimic` before `Config()`, so they see the whole URI instead of `host:port`. It also means the port hopping check passes for a URI with a port range. `ping` and `speedtest` call `Config()` first and don't have this problem.\n\nThe fix calls `parseURI` in `validateMimic` when Mimic is enabled. Calling it again later in `Config()` is harmless, since a plain `host:port` is left alone.\n\nTesting (Windows):\n- The two new tests fail without the change and pass with it. The error above is from the first one.\n- `go test ./cmd` passes and `go vet ./cmd` is clean. In `go test ./...` for `app`, `internal/proxymux` and `internal/socks5` fail here because Windows refuses to bind ports 11080-11083; neither package imports `cmd`.\n- I did not run Mimic itself (it needs Linux).\n\nAI disclosure: this change was written with Claude Code.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
-    },
-    {
-     "number": 1755,
-     "title": "BBR: STARTUP ends on the receiver's ACK stream (app-limited check against its own BDP)",
-     "is_pr": false,
-     "state": "closed",
-     "created_at": "2026-12-17T06:03:14Z",
-     "updated_at": "2026-12-29T19:31:28Z",
-     "user": "hdkhosravian",
-     "url": "https://github.com/HyNetworks/hysteria/issues/1755",
-     "body": "**Describe the bug**\n\n`core/internal/congestion/bbr/bbr_sender.go` can leave STARTUP on the receiver's own ACK stream.\n\n- `maybeAppLimited()` flags a sample as app-limited only when `bytesInFlight < getTargetCongestionWindow(1)`, i.e. below 1 × BDP. That BDP comes from the sender's own estimate.\n- While the peer is sending, this side sends only ACK/flow-control frames at a steady low rate (about 0.4 Mbit/s). That trickle fills its own tiny BDP, so the samples are not app-limited.\n- `checkIfFullBandwidthReached()` sees no growth and STARTUP ends with the estimate at the ACK rate.\n\nThe next transfer in that direction then starts in PROBE_BW at about 0.4 Mbit/s: an upload after a download, or the server's download after an upload. Under random loss plus delay variation, the loss-cut 1.25 probes regrow it slowly. In our runs it took about 30 s to reach full speed.\n\nThis looks like one cause of #1180 (\"hysteria bbr hates jitter\").\n\n**To Reproduce**\n\nTwo network namespaces over a veth pair, with netem on both ends:\n`netem delay 50ms 20ms loss 3% rate 400mbit limit 100000`\n\n`rate` keeps packets in order. The large `limit` matters: the default 1000-packet queue drops UDP on the sending host.\n\nPer run: a fresh connection, a 12 s upload, then a 12 s download (or the reverse). In about 1 in 5 runs, the direction that was idle first stayed at 2-7 Mbit/s for the whole phase. Normal runs reached 113-155 Mbit/s. At ≤ 1 % loss: 0 of 24 runs bad.\n\nWe measured with Xray-core v26.11.9, whose `bbr_sender.go` is a byte-identical copy of this repo's file (synced from v2.12.2, unchanged on master). Full details, configs and a state trace: XTLS/Xray-core#7678.\n\n**Expected behavior**\n\nSTARTUP should end only when the sender actually uses its window, not while it only acknowledges the peer's data.\n\n**Proposed fix** (XTLS/Xray-core#7679, applies here unchanged): while `!isAtFullBandwidth`, use `target = max(target, congestionWindow/2)` in `maybeAppLimited()`. It comes with a unit test that fails before the fix and passes after. Result: 0 of 35 runs bad at 3 % loss + 20 ms jitter, and no change on clean, high-RTT, pure-loss or bottleneck paths. I can open the same PR here if you want it.\n\n**Logs**\n\nNothing in normal logs. With `HYSTERIA_BBR_DEBUG=1` plus a 250 ms state line:\n```\nmode=STARTUP inflight=4615 bw=367 Kbps applim=false\nPhase: DRAIN -> PROBE_BW  bw=422 Kbps\n```\n\n**Device and Operating System**\n\nLinux x86-64 (Ubuntu 24.04 containers), lab only.\n\n**Additional context**\n\nMihomo's `transport/tuic/congestion_v2` has the same `maybeAppLimited`.\n"
-    },
-    {
-     "number": 1764,
-     "title": "fix(bbr): don't leave STARTUP while only sending ACKs",
-     "is_pr": true,
-     "state": "closed",
-     "created_at": "2026-12-24T22:11:15Z",
-     "updated_at": "2026-12-29T19:31:27Z",
-     "user": "tobyxdd",
-     "url": "https://github.com/HyNetworks/hysteria/pull/1764",
-     "body": "Fixes #1755\n\nWhile the peer is sending, this side only sends ACKs plus a few PINGs and window updates. That trickle fills its own tiny BDP, so STARTUP ends at the ACK rate and the next transfer in that direction starts very slowly.\n\nIn STARTUP, the connection now counts as app-limited while it has mostly sent ACKs over the last two rounds, unless its window is full. A side that is mostly sending data behaves as before.\n\nThe fix proposed in the issue (require half the window in flight) also applies to data senders, and some of them then never leave STARTUP:\n\n| | Before | Half window | This PR |\n|---|---|---|---|\n| Slow upload after a download, on the path from the issue | 4 of 28 runs | 0 of 28 | 0 of 28 |\n| 35 KB messages, 30/s, over 50 Mbps with 10 ms RTT and a 16 KB policer: median loss | 0.3% | 21% | 0.3% |\n| Upload through a 0.5-1 Mbps policer after light traffic, with a 10% higher RTT while connecting: stuck at ~90% loss | 0 of 16 runs | 13 of 16 | 0 of 16 |\n\nMeasured between two network namespaces with netem and policers.\n\nA bulk transfer after a light data stream still starts slowly, as before.\n"
     }
    ],
    "comments": [
